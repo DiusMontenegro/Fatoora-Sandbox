@@ -1,4 +1,4 @@
-import { parseSandboxEnv } from "../../env";
+import { parseSandboxEnv } from "../../env.ts";
 
 const sandboxBase = "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal";
 const sandboxEndpoints = new Set([
