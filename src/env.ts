@@ -3,6 +3,15 @@ import type { ClientConfig } from "pg";
 
 type EnvSource = Readonly<Record<string, string | undefined>>;
 
+export function parseSandboxEnv(source: EnvSource) {
+  const offline = source["FATOORA_OFFLINE"];
+  return {
+    offline: offline !== undefined && offline !== "0",
+    hasUnverifiedCredentials: ["ZATCA_CSID", "ZATCA_SECRET", "ZATCA_PRIVATE_KEY_BASE64"]
+      .some((key) => Boolean(source[key]?.trim())),
+  };
+}
+
 export interface AppEnv {
   readonly DATABASE_URL: string;
   readonly database: ClientConfig;
