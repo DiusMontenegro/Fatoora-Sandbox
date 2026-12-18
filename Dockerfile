@@ -11,9 +11,10 @@ COPY . .
 RUN --mount=type=cache,target=/app/.next/cache npm run build && mkdir -p public
 
 # Create the venv at its final absolute path with the runtime's interpreter.
-FROM python:3.12-alpine@sha256:f78d4aeebc7903c6a445e7480e2d765dc0f67e6d235564e66f1f556172e60612 AS runtime
+FROM python:3.12-alpine3.25@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc AS runtime
 WORKDIR /app
-RUN apk add --no-cache libstdc++
+# Alpine 3.25 security floors for CVE-2026-124747 and CVE-2026-119586.
+RUN apk add --no-cache libstdc++ 'busybox>=1.38.0-r12' 'sqlite-libs>=3.54.1-r1'
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
