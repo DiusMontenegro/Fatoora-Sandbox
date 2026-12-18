@@ -1,0 +1,104 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Design MAX: Start Preview",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "dev:local"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    },
+    {
+      "label": "Design MAX: Fast Gate",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "verify",
+        "--",
+        "fast"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    },
+    {
+      "label": "Design MAX: Local Gate",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "local:gate"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    },
+    {
+      "label": "Fatoora: setup",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "setup"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    },
+    {
+      "label": "Fatoora: db:check",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "db:check"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    },
+    {
+      "label": "Fatoora: ticket:context",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "ticket:context"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "npm.cmd"
+      }
+    }
+  ]
+}

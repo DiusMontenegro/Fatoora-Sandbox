@@ -1,0 +1,5 @@
+{
+  "workbench.browser.enableChatTools": true,
+  "workbench.browser.openLocalhostLinks": true,
+  "npm.packageManager": "npm"
+}

@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "requirements": [
+    "PRD-01-001",
+    "PRD-02-001",
+    "PRD-03-001",
+    "PRD-04-001",
+    "PRD-05-001",
+    "PRD-06-001",
+    "PRD-07-001",
+    "PRD-08-001",
+    "PRD-09-001"
+  ],
+  "tickets": [
+    {
+      "id": "T01",
+      "requirements": [
+        "PRD-01-001"
+      ],
+      "dependsOn": [],
+      "tests": [
+        "tests/fatoora-t01.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T02",
+      "requirements": [
+        "PRD-02-001"
+      ],
+      "dependsOn": [
+        "T01"
+      ],
+      "tests": [
+        "tests/fatoora-t02.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T03",
+      "requirements": [
+        "PRD-03-001"
+      ],
+      "dependsOn": [
+        "T02"
+      ],
+      "tests": [
+        "tests/fatoora-t03.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T04",
+      "requirements": [
+        "PRD-04-001"
+      ],
+      "dependsOn": [
+        "T03"
+      ],
+      "tests": [
+        "tests/fatoora-t04.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T05",
+      "requirements": [
+        "PRD-05-001"
+      ],
+      "dependsOn": [
+        "T04"
+      ],
+      "tests": [
+        "tests/fatoora-t05.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T06",
+      "requirements": [
+        "PRD-06-001"
+      ],
+      "dependsOn": [
+        "T05"
+      ],
+      "tests": [
+        "tests/fatoora-t06.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T07",
+      "requirements": [
+        "PRD-07-001"
+      ],
+      "dependsOn": [
+        "T06"
+      ],
+      "tests": [
+        "tests/fatoora-t07.test.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T08",
+      "requirements": [
+        "PRD-08-001"
+      ],
+      "dependsOn": [
+        "T07"
+      ],
+      "tests": [
+        "tests/e2e/fatoora-t08.spec.ts"
+      ],
+      "visual": true,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T09",
+      "requirements": [
+        "PRD-09-001"
+      ],
+      "dependsOn": [
+        "T08"
+      ],
+      "tests": [
+        "tests/e2e/fatoora-t09.spec.ts"
+      ],
+      "visual": false,
+      "manualOnlyReason": ""
+    }
+  ]
+}

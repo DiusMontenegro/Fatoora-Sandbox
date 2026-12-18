@@ -1,0 +1,48 @@
+{
+  "name": "fatoora-sandbox",
+  "version": "4.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0 <23"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "next build",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "test:ui": "playwright test",
+    "verify": "node scripts/verify.mjs",
+    "verify:runtime": "node scripts/verify.mjs --runtime-smoke",
+    "security": "node scripts/security.mjs",
+    "visual:baselines": "node scripts/visual-baselines.mjs",
+    "test:guardrails": "node --test tests/guardrails/*.test.mjs",
+    "setup": "node scripts/fatoora.mjs setup",
+    "db:check": "node scripts/fatoora.mjs neon",
+    "local:gate": "node scripts/fatoora.mjs local",
+    "dev:local": "node scripts/fatoora.mjs dev",
+    "ticket:context": "node scripts/ticket-context.mjs"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "lucide-react": "1.89.0",
+    "next": "16.5.0",
+    "pg": "^8.16.0",
+    "postcss": "8.5.34",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22",
+    "@types/pg": "^8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4"
+  }
+}

@@ -1,0 +1,6 @@
+# Local Compose database. For Neon, use the pooled (-pooler) hostname and TLS.
+# Example: postgresql://USER:PASSWORD@ENDPOINT-pooler.REGION.aws.neon.tech/DB?sslmode=verify-full
+DATABASE_URL=postgresql://app:app@127.0.0.1:5432/app
+DATABASE_URL_UNPOOLED=postgresql://app:app@127.0.0.1:5432/app
+NODE_ENV=development
+PORT=10000

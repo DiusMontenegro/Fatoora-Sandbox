@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+:root {
+  --color-background: #ffffff;
+  --color-foreground: #171717;
+  --color-muted: #626262;
+  --color-surface: #ffffff;
+  --color-inset: #f4f4f4;
+  --color-border: #dedede;
+  --color-input-border: #898989;
+  --color-accent: #171717;
+  --color-accent-foreground: #ffffff;
+  --color-focus: #171717;
+  --color-error: #b42318;
+  --radius-control: 999px;
+  --radius-card: 1.5rem;
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 8%);
+  --space-page: clamp(1rem, 4vw, 3rem);
+  --type-body: 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-background: #121212;
+    --color-foreground: #fafafa;
+    --color-muted: #b4b4b4;
+    --color-surface: #1b1b1b;
+    --color-inset: #282828;
+    --color-border: #414141;
+    --color-input-border: #858585;
+    --color-accent: #fafafa;
+    --color-accent-foreground: #171717;
+    --color-focus: #fafafa;
+    --color-error: #ffaca2;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: var(--type-body);
+}
+
+button,
+input {
+  font: inherit;
+}

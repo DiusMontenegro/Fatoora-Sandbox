@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "mode": "ui",
+  "prdDocument": "PRD.md",
+  "architectureDocument": "ARCHITECTURE.md",
+  "designDocument": "DESIGN.md",
+  "statusDocument": "STATUS.md"
+}
