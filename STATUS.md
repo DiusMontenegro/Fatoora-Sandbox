@@ -1,6 +1,6 @@
 # Fatoora Sandbox · Execution ledger
 
-Plan proposed. Owner approval pending. Setup unverified on target machine. First candidate T01 after setup and approval.
+2026-12-18: Owner approved the Fatoora Rev 3 plan for setup only. Local verification pending. T01 requires separate approval.
 
 | Ticket | State | Evidence |
 | --- | --- | --- |
