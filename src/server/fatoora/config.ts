@@ -1,24 +1,34 @@
 import { parseSandboxEnv } from "../../env.ts";
 
 const sandboxBase = "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal";
+export const clearanceEndpoint = sandboxBase + "/invoices/clearance/single";
 const sandboxEndpoints = new Set([
   sandboxBase + "/compliance",
   sandboxBase + "/compliance/invoices",
   sandboxBase + "/production/csids",
-  sandboxBase + "/invoices/clearance/single",
+  clearanceEndpoint,
 ]);
 
-// The integration command must pass its explicit CLI opt-in; no env flag opts in.
-// T01 does not load credentials: their sandbox provenance requires onboarding.
 export function createSandboxRequest(
   source: Parameters<typeof parseSandboxEnv>[0],
   commandFlag: string | undefined,
   target: string,
 ): Request {
+  if (commandFlag !== "--live-sandbox") throw new Error("Sandbox requests require explicit --live-sandbox opt-in.");
+  return pinnedRequest(source, target);
+}
+
+export function createGenerationRequest(source: Parameters<typeof parseSandboxEnv>[0]) {
+  if (source["FATOORA_ENABLE_GENERATION"] !== "1") throw new Error("Sandbox generation disabled.");
+  return pinnedRequest(source, clearanceEndpoint);
+}
+
+// Environment credentials are unverified; authorization comes only from onboarding.
+function pinnedRequest(source: Parameters<typeof parseSandboxEnv>[0], target: string) {
   const { offline, hasUnverifiedCredentials } = parseSandboxEnv(source);
   if (offline) throw new Error("Sandbox requests are offline.");
-  if (commandFlag !== "--live-sandbox") throw new Error("Sandbox requests require explicit --live-sandbox opt-in.");
   if (hasUnverifiedCredentials) throw new Error("Sandbox credentials cannot be loaded from the environment.");
+  if (source["NODE_TLS_REJECT_UNAUTHORIZED"] === "0") throw new Error("TLS verification required.");
   // Check the raw target before URL parsing can normalize an alias.
   if (!sandboxEndpoints.has(target)) throw new Error("Unsupported sandbox endpoint.");
   return new Request(target, { method: "POST", redirect: "error", credentials: "omit" });

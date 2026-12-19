@@ -9,7 +9,7 @@
 | T03 | DONE | 42 focused; SDK 3.4.9 validation and 3 hash matches; 18/18 browser stability; Local and Release passed; resolved bb64d97 |
 | T04 | DONE | Live sandbox SBX-1 CLEARED, PASS, no warnings/errors, stamped UUID and hash matched; 25 focused; Local and Release passed |
 | T05 | DONE | 7 PostgreSQL acceptance tests; Neon fatoora-dev migration and rerun verified; Local and Release passed |
-| T06 | NOT STARTED | - |
+| T06 | DONE | 13 focused T06 tests; two-client idempotency, quota and recovery; Local and Release passed; P09 resolved |
 | T07 | NOT STARTED | - |
 | T08 | NOT STARTED | - |
 | T09 | NOT STARTED | - |
@@ -109,3 +109,15 @@ Owner confirmed both configured URLs belong to the dedicated fatoora-dev branch 
 Reviewed 001 as additive and transactional. Migration failure rolls back schema and journal together (proved locally); if the application needs rollback after commit, leave the schema and all issued records in place. No destructive down SQL. node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST applied 001_fatoora.sql on the direct connection. Both connections then confirmed three tables, six valid unique indexes, 15 validated CHECK constraints, two validated foreign keys, an enabled immutability trigger, zero device/invoice rows, and one journal row with SHA-256 cd3704c31c6975960f8137089e33b82a3a832afb092d3da1cead90b4b498ce78. Rerun returned Already applied, with the journal timestamp unchanged. No production access, remote test records, ZATCA submissions or deployment.
 
 Post-migration npm run local:gate and npm run verify -- release both passed with offline/loopback settings: 35 guardrail, 179 Vitest (7 T05), 5 pytest and 6 Playwright, typecheck, lint, Ruff and Docker smoke/failure/recovery. Release security passed on sha256:c63eb77c01538b9942228a153241917230f28bae6ecfb96a7935705c2604c2c6. Traceability and final diff checks passed; T05 recovery clear. T06 is dependency-ready, not approved or started. Live issuance on the migrated branch was intentionally not exercised.
+
+### 2026-12-19 · T06 P06 — PRD-06-001 only
+
+Owner approved T06 only. Clean HEAD 8a90f39 confirmed T05 DONE; npm run ticket:context selected T06 and recovery execute cleared it. Backend only: no UI, snapshot, schema or lockfile changes. The same-origin POST takes an empty body and UUID v4 idempotency key; generation defaults off and uses verified onboarding records only.
+
+Red: node node_modules/vitest/vitest.mjs run tests/fatoora-t06.test.ts failed on the missing route before implementation. Focused T01/T04–T06 command with FATOORA_TEST_POSTGRES=1 passed 64/64 after fixing TypeScript/lint and closing the fixture admin pool before PostgreSQL restart. The final gates included all 13 T06 tests. Disposable PostgreSQL 16 and controlled responses proved PENDING visible before dispatch, original-result replay with no second POST, 1/8 concurrent calls admitted across two pools, and rejected-invoice chain continuity. Global quota counted rejected records, excluded expired records and denied without another invoice/device write or POST. Invalid origin/key/body and unavailable authorization caused no outbound calls; public responses exclude XML, credentials and upstream details.
+
+Timeout, interrupted request, HTTP 401/403/500 and stale PENDING held issuance without resubmission. Injected DB write failures proved no POST on failed reservation and retained the hold after failed finalization; PENDING and UNKNOWN survived an actual PostgreSQL restart. Late outcomes could not overwrite UNKNOWN or a definitive reconciliation.
+
+P09: focused verification opened c17f208; repair 6792ca9 passed focused proof but Local stopped at the existing port-10000 Next preview lock. Repair 892af43 stopped only that verified workspace preview and reran Local; recovery resolved 4dbbdf6. No check or baseline changed.
+
+Node 22.24.0: npm run local:gate and npm run verify -- release passed with loopback/offline settings: 35 guardrail, 192 Vitest, 5 pytest, 6 Playwright, typecheck, lint, Ruff and Docker health/failure/recovery, non-root and fixture exclusion. Local image sha256:5612ae1fe0e9af698bc8d5b293940dd950343ee8409b1275b1feb044031e186e; Release source, dependency and exact-image security passed on sha256:0c9701b30e9bc901ad48802c127b0857d3526bf7fc7bae798617792ee10ae1bd. Traceability and diff checks passed. Live clearance was not exercised; no remote DB changes, push or deployment. T07 is dependency-ready and requires separate approval; not started.

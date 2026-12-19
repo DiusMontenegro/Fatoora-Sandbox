@@ -42,5 +42,23 @@ The Local and Release Gates apply the migration to their own disposable PostgreS
 
 For an approved, dedicated Neon development branch, confirm its **direct endpoint hostname** in Neon and run `node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST`. The migration uses only the unpooled connection from the verified pair in the local environment file; runtime still uses the pooled connection. DDL and checksum recording commit together. A failed transaction leaves the pre-migration schema intact; after a lost response, rerun against the same confirmed target to check the recorded checksum. After a successful migration, roll back the application if necessary and keep the additive schema and invoice history. Do not run destructive down SQL.
 
+## Synthetic invoice generation
+
+Generation is disabled by default. For an explicitly approved sandbox run, set
+`FATOORA_ENABLE_GENERATION=1`, set `FATOORA_ORIGIN` to the exact browser origin
+(HTTPS, or HTTP on loopback), and use one stable v4 UUID in `FATOORA_DEVICE_ID`
+across all instances sharing the database. Set `FATOORA_DEVICE_DIRECTORY` to
+the absolute path of the separately onboarded demo device's private records,
+not the T04 spike device. Leave the `ZATCA_*` credential slots blank; verified
+onboarding records supply authorization. Offline mode overrides enablement.
+
+`POST /api/invoice/generate` requires `Origin`, a fresh UUID v4
+`Idempotency-Key`, and no body. Repeat the same key to read the recorded
+result, never to submit again. A PENDING reservation older than 60 seconds
+becomes UNKNOWN on access. UNKNOWN holds the device until a separately
+authorized operator reconciles against definitive evidence. Do not retry
+clearance, change the device ID to bypass the hold, or modify issued history.
+There is no public reconciliation endpoint.
+
 ## Verification-first workflow
 Prefer enforced types, schemas and database constraints. Add narrowly scoped lint only for repeated mistakes. Keep explanations short and put reproducible proof in STATUS. Use targeted tests during edits, full Local at closure and Release for promotion. Keep gate logs local. Compare per-ticket minutes, repairs, failed checks and actual usage when available. No fixed token ratio is enforced or measured.

@@ -1,19 +1,24 @@
 import { createHash } from "node:crypto";
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { initialPih, type InvoiceInput } from "../../domain/fatoora/invoice";
 import { getPool } from "../db";
 import { generateInvoice, invoiceHash } from "./xml";
 
 type Head = { nextIcv: number; previousHash: string; activeUuid: string | null };
+export type InvoiceStatus = "PENDING" | "UNKNOWN" | "REJECTED" | "CLEARED";
 type InvoiceRow = {
   icv: string; uuid: string; original_xml: string; invoice_hash: string; xml_hash: string;
   pih: string; net: string; vat: string; gross: string;
-  status: "PENDING" | "UNKNOWN" | "REJECTED" | "CLEARED";
+  status: InvoiceStatus;
 };
 type Outcome =
   | { status: "CLEARED"; codes: string[]; stampedXml: string }
   | { status: "REJECTED" | "UNKNOWN"; codes: string[] };
+type DefinitiveOutcome = Extract<Outcome, { status: "CLEARED" }> | { status: "REJECTED"; codes: string[] };
 type Verification = { ok: true; checked: number } | { ok: false; brokenIcv: number };
+
+export class InvoiceConflict extends Error {}
+export class InvoiceQuotaExceeded extends Error {}
 
 const columns = "icv, uuid, original_xml, invoice_hash, xml_hash, pih, net, vat, gross, status";
 const rawHash = (xml: string) => createHash("sha256").update(xml, "utf8").digest("base64");
@@ -39,8 +44,8 @@ export function createInvoiceRepository(pool = getPool()) {
       try { await client.query("ROLLBACK"); }
       catch { discard = true; }
       const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (code === "55P03") throw new Error("Invoice device is busy");
-      if (code === "23505") throw new Error("Invoice identity already exists");
+      if (code === "55P03") throw new InvoiceConflict("Invoice device is busy");
+      if (code === "23505") throw new InvoiceConflict("Invoice identity already exists");
       throw error;
     } finally {
       client.release(discard);
@@ -55,11 +60,62 @@ export function createInvoiceRepository(pool = getPool()) {
     return { nextIcv: Number(row.next_icv), previousHash: row.previous_hash, activeUuid: row.active_uuid };
   }
 
+  async function createDevice(device: string, client?: PoolClient) {
+    await (client ?? pool).query("INSERT INTO devices (id, previous_hash) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+      [device, initialPih]);
+  }
+
+  async function insert(client: PoolClient, device: string, key: string, current: Head, input: Omit<InvoiceInput, "icv" | "pih">) {
+    const invoice = generateInvoice({ ...input, icv: current.nextIcv, pih: current.previousHash });
+    const { rows: [row] } = await client.query<InvoiceRow>(`
+      INSERT INTO invoices (device_id, icv, uuid, request_key, original_xml, invoice_hash, xml_hash,
+                            pih, net, vat, gross, issued_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${columns}`,
+    [device, invoice.icv, invoice.uuid, key, invoice.xml, invoice.hash, rawHash(invoice.xml),
+      invoice.pih, invoice.net, invoice.vat, invoice.gross, input.issuedAt]);
+    if (!row) throw new Error("Invoice was not persisted");
+    await client.query("UPDATE devices SET next_icv = next_icv + 1, previous_hash = $2, active_uuid = $3 WHERE id = $1",
+      [device, invoice.hash, invoice.uuid]);
+    return issued(row, false);
+  }
+
+  async function expirePending(db: Pool | PoolClient, selector: "request_key" | "uuid", value: string) {
+    await db.query(`UPDATE invoices SET status = 'UNKNOWN', codes = ARRAY['STALE_PENDING']
+      WHERE ${selector} = $1 AND status = 'PENDING' AND issued_at <= clock_timestamp() - interval '60 seconds'`, [value]);
+  }
+
+  async function replay(key: string, db: Pool | PoolClient = pool) {
+    await expirePending(db, "request_key", key);
+    const { rows: [row] } = await db.query<InvoiceRow>(
+      `SELECT ${columns} FROM invoices WHERE request_key = $1`, [key]);
+    return row && issued(row, true);
+  }
+
+  async function transition(device: string, uuid: string, outcome: Outcome, expected: "PENDING" | "UNKNOWN", expire = false) {
+    if (outcome.codes.length > 128 || outcome.codes.some(code => !/^[a-zA-Z0-9_.-]{1,64}$/.test(code))) {
+      throw new Error("Invalid invoice outcome codes");
+    }
+    return transaction(async client => {
+      const current = await head(device, client);
+      if (current.activeUuid !== uuid) return false;
+      if (expire) await expirePending(client, "uuid", uuid);
+      const stamp = outcome.status === "CLEARED" ? outcome.stampedXml : null;
+      if (stamp !== null && invoiceHash(stamp) !== current.previousHash) throw new Error("Invalid invoice stamp");
+      const result = await client.query(`
+        UPDATE invoices SET status = $3, codes = $4, stamped_xml = $5,
+            cleared_at = CASE WHEN $3 = 'CLEARED' THEN clock_timestamp() END
+        WHERE device_id = $1 AND uuid = $2 AND status = $6`,
+      [device, uuid, outcome.status, outcome.codes, stamp, expected]);
+      if (result.rowCount !== 1) return false;
+      if (outcome.status !== "UNKNOWN") {
+        await client.query("UPDATE devices SET active_uuid = NULL WHERE id = $1", [device]);
+      }
+      return true;
+    });
+  }
+
   return {
-    async createDevice(device: string) {
-      await pool.query("INSERT INTO devices (id, previous_hash) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-        [device, initialPih]);
-    },
+    createDevice,
     getHead: (device: string) => head(device),
     async issue(device: string, key: string, expected: Head, input: Omit<InvoiceInput, "icv" | "pih">) {
       return transaction(async client => {
@@ -70,41 +126,43 @@ export function createInvoiceRepository(pool = getPool()) {
         if (current.activeUuid) throw new Error("Invoice device requires reconciliation");
         if (expected.nextIcv !== current.nextIcv || expected.previousHash !== current.previousHash ||
             expected.activeUuid !== current.activeUuid) throw new Error("Invoice device head changed");
-        const invoice = generateInvoice({ ...input, icv: current.nextIcv, pih: current.previousHash });
-        const { rows: [row] } = await client.query<InvoiceRow>(`
-          INSERT INTO invoices (device_id, icv, uuid, request_key, original_xml, invoice_hash, xml_hash,
-                                pih, net, vat, gross, issued_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${columns}`,
-        [device, invoice.icv, invoice.uuid, key, invoice.xml, invoice.hash, rawHash(invoice.xml),
-          invoice.pih, invoice.net, invoice.vat, invoice.gross, input.issuedAt]);
-        if (!row) throw new Error("Invoice was not persisted");
-        await client.query("UPDATE devices SET next_icv = next_icv + 1, previous_hash = $2, active_uuid = $3 WHERE id = $1",
-          [device, invoice.hash, invoice.uuid]);
-        return issued(row, false);
+        return insert(client, device, key, current, input);
       });
     },
-    async recordOutcome(device: string, uuid: string, outcome: Outcome): Promise<boolean> {
-      if (outcome.codes.length > 128 || outcome.codes.some(code => !/^[a-zA-Z0-9_.-]{1,64}$/.test(code))) {
-        throw new Error("Invalid invoice outcome codes");
-      }
-      return transaction(async client => {
-        const current = await head(device, client);
-        if (current.activeUuid !== uuid) return false;
-        const cleared = outcome.status === "CLEARED";
-        const stamp = cleared ? outcome.stampedXml : null;
-        if (stamp !== null && invoiceHash(stamp) !== current.previousHash) throw new Error("Invalid invoice stamp");
-        const result = await client.query(`
-          UPDATE invoices SET status = $3, codes = $4, stamped_xml = $5,
-              cleared_at = CASE WHEN $3 = 'CLEARED' THEN clock_timestamp() END
-          WHERE device_id = $1 AND uuid = $2 AND status = 'PENDING'`,
-        [device, uuid, outcome.status, outcome.codes, stamp]);
-        if (result.rowCount !== 1) return false;
-        if (outcome.status !== "UNKNOWN") {
-          await client.query("UPDATE devices SET active_uuid = NULL WHERE id = $1", [device]);
+    replay,
+    async reserve(device: string, key: string, input: Omit<InvoiceInput, "icv" | "pih" | "issuedAt">) {
+      const result = await transaction(async client => {
+        // Serialize global quota admission, even across different device IDs/processes.
+        const { rows: [lock] } = await client.query<{ locked: boolean }>(
+          "SELECT pg_try_advisory_xact_lock(46006, 1) AS locked");
+        const existing = await replay(key, client);
+        if (existing) return existing;
+        if (!lock?.locked) throw new InvoiceConflict("Invoice admission is busy");
+        const { rows: [active] } = await client.query<{ active_uuid: string }>(
+          "SELECT active_uuid FROM devices WHERE id = $1 AND active_uuid IS NOT NULL", [device]);
+        if (active) {
+          await expirePending(client, "uuid", active.active_uuid);
+          return null; // Commit stale recovery even though admission is denied.
         }
-        return true;
+        const { rows: [clock] } = await client.query<{ issued_at: Date; exhausted: boolean }>(`
+          SELECT statement_timestamp() AS issued_at, EXISTS (
+            SELECT 1 FROM invoices WHERE issued_at > statement_timestamp() - interval '24 hours'
+            OFFSET 99 LIMIT 1
+          ) AS exhausted`);
+        if (!clock) throw new Error("Invoice clock unavailable");
+        if (clock.exhausted) throw new InvoiceQuotaExceeded();
+        await createDevice(device, client);
+        const current = await head(device, client);
+        if (current.activeUuid) throw new InvoiceConflict("Invoice device requires reconciliation");
+        return insert(client, device, key, current, { ...input, issuedAt: clock.issued_at });
       });
+      if (!result) throw new InvoiceConflict("Invoice device requires reconciliation");
+      return result;
     },
+    recordOutcome: (device: string, uuid: string, outcome: Outcome) => transition(device, uuid, outcome, "PENDING"),
+    completeSubmission: (device: string, uuid: string, outcome: Outcome) => transition(device, uuid, outcome, "PENDING", true),
+    // Operator only: call with verified evidence; never from HTTP or a retry path.
+    reconcileOutcome: (device: string, uuid: string, outcome: DefinitiveOutcome) => transition(device, uuid, outcome, "UNKNOWN"),
     async verifyChain(device: string): Promise<Verification> {
       return transaction(async client => {
         const { rows: [current] } = await client.query<{ next_icv: string; previous_hash: string }>(
