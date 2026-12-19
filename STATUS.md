@@ -8,7 +8,7 @@
 | T02 | DONE | Live sandbox compliance and auth-only issuance ISSUED; 15 offline cases; Local and Release passed; P09 resolved |
 | T03 | DONE | 42 focused; SDK 3.4.9 validation and 3 hash matches; 18/18 browser stability; Local and Release passed; resolved bb64d97 |
 | T04 | DONE | Live sandbox SBX-1 CLEARED, PASS, no warnings/errors, stamped UUID and hash matched; 25 focused; Local and Release passed |
-| T05 | NOT STARTED | - |
+| T05 | DONE | 7 PostgreSQL acceptance tests; Neon fatoora-dev migration and rerun verified; Local and Release passed |
 | T06 | NOT STARTED | - |
 | T07 | NOT STARTED | - |
 | T08 | NOT STARTED | - |
@@ -89,3 +89,23 @@ Owner approved T04. Clean HEAD 7e40064 contained T03 DONE. `npm run ticket:conte
 **Reconciliation.** Verified owner-only ACLs on spike-request.json, spike-stamp.b64 and spike-result.json under the operator's .fatoora-sandbox directory outside Git. Independent .NET XmlReader (DTD prohibited, resolver disabled) confirmed saved number, UUID and digest. SHA-256 of decoded stamped bytes `16b1cc8b5cccdfedb80a0d6d725ccce8957b0ef826aa295360ce5cb69aaecd9a`. Preserve these records; the exclusive pre-dispatch request blocks re-entry even after interruption. A missing result or UNKNOWN requires manual review, not resubmission.
 
 **Verification.** Node 22.24.0. `npm exec --offline -- vitest run tests/fatoora-t04.test.ts` red on missing adapter, then 21 passed; additional retention tests red on absent stamp file, final 25/25 passed offline. Focused ESLint and `tsc --noEmit` passed. `node scripts/fatoora-spike.mjs` without opt-in refused. `npm run local:gate` and `npm run verify -- release` with loopback PostgreSQL and offline overrides each passed 35 guardrail, 172 Vitest, 5 pytest, 6 Playwright, typecheck, lint, Ruff and Docker health/failure/recovery, non-root, fixture exclusion and cleanup. Release security passed on exact image `sha256:9f9b14027c6f39398513facf3b7a4075b23ac9a5d0e5964770766bc56d0918b0`. `node scripts/recovery.mjs status T04` clear. `node scripts/traceability.mjs`, `node scripts/secrets.mjs` and `git diff --check` passed. T05 dependency-ready pending separate approval; not started. No push or deployment.
+
+### 2026-12-19 · T05 P06/P15 — PRD-05-001 only
+
+Owner approved T05. Clean HEAD 8103dc91 confirmed T04 DONE; ticket:context selected T05 and recovery execute cleared it. Backend only; no route, UI, credential, submission or snapshot changes.
+
+Red: FATOORA_TEST_POSTGRES=1 with node node_modules/vitest/vitest.mjs run tests/fatoora-t05.test.ts failed on the missing repository before implementation. First PostgreSQL run passed four cases; restart rebinding broke the harness and skipped cleanup because the pool was already closed. Rediscovering the loopback port and making cleanup independent passed 6/6; the exact maximum-price regression made the final suite 7/7. The orphaned test container and anonymous test volume were removed.
+
+PostgreSQL 16 acceptance: a held device row returned busy without waiting; eight concurrent issuers committed one row and advanced one ICV. Validation and an injected post-insert head failure left no issued row or consumed counter. Replays allocated nothing; UUID, request-key and device/ICV duplicates were rejected by constraints. A cleared, B rejected, C used ICV 3 and B's hash. UNKNOWN remained active after PostgreSQL restart and blocked issuance. Read-only verification reported byte tampering at ICV 1 and a missing final row at ICV 2. Exact SAR totals passed including the maximum supported amount.
+
+Migration 001: intentionally conflicting local DDL rolled back both schema and journal; existing data survived. After resolving the test conflict, the migration applied and a rerun verified its checksum without reapplying. Neon untouched: dedicated development branch/direct endpoint confirmation and approval of application rollback with schema and records retained are pending. No destructive SQL.
+
+Node 22.24.0: npm run local:gate and npm run verify -- release passed with loopback/offline overrides: 35 guardrail, 179 Vitest (including 7 T05), 5 pytest, 6 Playwright, typecheck, lint, Ruff, Docker health/failure/recovery, non-root, fixture exclusion and cleanup. Release security passed for sha256:04c95b8535bbbf63e3098614e7556064c360421ce0984f107241ded325cbef6b. Traceability and diff whitespace passed; recovery status T05 clear. No next eligible ticket until T05 closes; T06 not started. No push or deployment.
+
+### 2026-12-19 · T05 P15 — hosted development migration
+
+Owner confirmed both configured URLs belong to the dedicated fatoora-dev branch in fatoora-sandbox and authorized only that target. npm run db:check passed both SELECT 1 probes with verify-full after network approval. The pair shared one Neon compute (pooler suffix only) and the same live database; read-only catalog preflight found zero public tables. The unpooled endpoint was pinned to that preflight before DDL.
+
+Reviewed 001 as additive and transactional. Migration failure rolls back schema and journal together (proved locally); if the application needs rollback after commit, leave the schema and all issued records in place. No destructive down SQL. node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST applied 001_fatoora.sql on the direct connection. Both connections then confirmed three tables, six valid unique indexes, 15 validated CHECK constraints, two validated foreign keys, an enabled immutability trigger, zero device/invoice rows, and one journal row with SHA-256 cd3704c31c6975960f8137089e33b82a3a832afb092d3da1cead90b4b498ce78. Rerun returned Already applied, with the journal timestamp unchanged. No production access, remote test records, ZATCA submissions or deployment.
+
+Post-migration npm run local:gate and npm run verify -- release both passed with offline/loopback settings: 35 guardrail, 179 Vitest (7 T05), 5 pytest and 6 Playwright, typecheck, lint, Ruff and Docker smoke/failure/recovery. Release security passed on sha256:c63eb77c01538b9942228a153241917230f28bae6ecfb96a7935705c2604c2c6. Traceability and final diff checks passed; T05 recovery clear. T06 is dependency-ready, not approved or started. Live issuance on the migrated branch was intentionally not exercised.

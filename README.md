@@ -36,5 +36,11 @@ Review and commit each completed ticket before changing the ID. For interrupted 
 
 No migration runs at setup. If a prerequisite fails, correct it and rerun setup. Never delete a volume or reset a remote database as a shortcut. The generic framework guide in FRAMEWORK.md is historical for startup instructions. Use this README for this project.
 
+### Invoice schema
+
+The Local and Release Gates apply the migration to their own disposable PostgreSQL. For a standalone local run, set `FATOORA_TEST_POSTGRES=1` in the shell and run `npm exec --offline -- vitest run tests/fatoora-t05.test.ts`.
+
+For an approved, dedicated Neon development branch, confirm its **direct endpoint hostname** in Neon and run `node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST`. The migration uses only the unpooled connection from the verified pair in the local environment file; runtime still uses the pooled connection. DDL and checksum recording commit together. A failed transaction leaves the pre-migration schema intact; after a lost response, rerun against the same confirmed target to check the recorded checksum. After a successful migration, roll back the application if necessary and keep the additive schema and invoice history. Do not run destructive down SQL.
+
 ## Verification-first workflow
 Prefer enforced types, schemas and database constraints. Add narrowly scoped lint only for repeated mistakes. Keep explanations short and put reproducible proof in STATUS. Use targeted tests during edits, full Local at closure and Release for promotion. Keep gate logs local. Compare per-ticket minutes, repairs, failed checks and actual usage when available. No fixed token ratio is enforced or measured.

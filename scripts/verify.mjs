@@ -35,13 +35,15 @@ export const fastCommands = [
   ["uv", ["run", "--project", "python-workers", "--python", "3.12", "--no-sync", "pytest", "python-workers/tests"]],
 ];
 
-export function command(commandName, args, { capture = false } = {}) {
+export function command(commandName, args, { capture = false, env = process.env } = {}) {
   const npmWindows = process.platform === "win32" && commandName === "npm";
   // Only npm's Windows .cmd shim needs a command interpreter. All its arguments
   // here are fixed internal strings (never client input).
   const file = npmWindows ? (process.env.ComSpec ?? "cmd.exe") : commandName === "node" ? process.execPath : commandName;
   const fileArgs = npmWindows ? ["/d", "/s", "/c", "npm.cmd", ...args] : args;
-  const result = spawnSync(file, fileArgs, capture ? { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 } : { stdio: "inherit" });
+  const result = spawnSync(file, fileArgs, {
+    env, ...(capture ? { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 } : { stdio: "inherit" }),
+  });
   if (result.error) throw new Error(`${commandName} could not run`, { cause: result.error });
   if (result.status !== 0) throw new Error(`${commandName} failed (exit ${result.status ?? result.signal ?? "unknown"})`);
   return capture ? result.stdout.trim() : undefined;
@@ -203,7 +205,10 @@ async function main() {
     for (const [file, args] of fastCommands) {
       if (cancelled) throw new Error("Verification interrupted");
       check = args.at(-1).split(/[\\/]/).pop().replace(/[^\w.-]/g, "-");
-      await timed(`${file} ${args.join(" ")}`, () => command(file, args));
+      const options = file === "npm" && args[0] === "test" && mode !== "fast"
+        ? { env: { ...process.env, FATOORA_TEST_POSTGRES: "1" } }
+        : undefined;
+      await timed(`${file} ${args.join(" ")}`, () => command(file, args, options));
     }
     if (mode !== "fast") {
       check = "browser";
