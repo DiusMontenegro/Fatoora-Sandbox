@@ -44,7 +44,7 @@ function restrictWindows(path: string, directory: boolean) {
   ], options);
 }
 
-function writePrivate(path: string, value: string | Buffer) {
+export function writePrivate(path: string, value: string | Buffer) {
   const fd = openSync(path, "wx", 0o600);
   try {
     // Protect each file independently of later changes to inherited directory ACLs.
@@ -95,7 +95,7 @@ function credentials(body: unknown, key: string | Buffer, stage: "compliance" | 
   };
 }
 
-async function readJson(response: Response): Promise<unknown> {
+export async function readJson(response: Response, limit = 65536): Promise<unknown> {
   if (!response.body) throw new Error();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -104,13 +104,13 @@ async function readJson(response: Response): Promise<unknown> {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 65536) {
+    if (size > limit) {
       await reader.cancel();
       throw new Error();
     }
     chunks.push(value);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
 }
 
 async function post(send: Send, target: Request, auth: Record<string, string>,
@@ -192,8 +192,17 @@ export function readLocal(path: string) {
   return readFileSync(path, "utf8");
 }
 
+function readIssued(directory: string) {
+  return verifiedPair(directory, JSON.parse(readLocal(join(directory, "issued.json"))));
+}
+
+export function sandboxAuthorization(directory: string) {
+  const issued = readIssued(directory);
+  return "Basic " + Buffer.from(issued.binarySecurityToken + ":" + issued.secret).toString("base64");
+}
+
 export function importDevice(directory: string, envPath: string) {
-  const issued = verifiedPair(directory, JSON.parse(readLocal(join(directory, "issued.json"))));
+  const issued = readIssued(directory);
   const before = readLocal(envPath);
   let next = before;
   const values = {
