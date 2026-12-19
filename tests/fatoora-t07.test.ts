@@ -39,7 +39,7 @@ function verify(encoded: string, xml = invoice.xml) {
 it("compares Arabic UTF-8 byte lengths, exact decimal values, and the AST date rollover", () => {
   expect(Buffer.byteLength(seller)).toBeGreaterThan(seller.length);
   expect(verify(tlv().toString("base64"))).toEqual({
-    status: "VERIFIED", trustChain: "NOT_VALIDATED", fields: {
+    status: "VERIFIED", trustChain: "NOT_VALIDATED", payload: tlv().toString("base64"), fields: {
       seller, vatNumber: values[1], timestamp: values[2], total: values[3], vat: values[4], invoiceHash: invoice.hash,
     }, cryptographicFields: [],
   });
@@ -178,7 +178,9 @@ describe.skipIf(process.env["FATOORA_TEST_POSTGRES"] !== "1")("T07 disposable Po
       expect(rest.invoices.map((row: { uuid: string }) => row.uuid)).toEqual([first.uuid, second.uuid].sort().reverse());
       expect(rest.invoices).toContainEqual(expect.objectContaining({ uuid: first.uuid, status: "CLEARED",
         codes: ["KNOWN_WARNING"], qr: { status: "MISSING", trustChain: "NOT_VALIDATED" } }));
-      expect(rest.invoices).toContainEqual(expect.objectContaining({ uuid: second.uuid, qr: expect.objectContaining({ status: "VERIFIED" }) }));
+      expect(rest.invoices).toContainEqual(expect.objectContaining({ uuid: second.uuid, qr: expect.objectContaining({
+        status: "VERIFIED", payload: tlv(second.hash).toString("base64"),
+      }) }));
       const tiePage = await (await page("?limit=1&cursor=" + third.uuid)).json();
       const lastPage = await (await page("?limit=1&cursor=" + tiePage.nextCursor)).json();
       expect([tiePage.invoices[0].uuid, lastPage.invoices[0].uuid]).toEqual([first.uuid, second.uuid].sort().reverse());

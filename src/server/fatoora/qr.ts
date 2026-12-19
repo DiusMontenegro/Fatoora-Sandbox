@@ -76,7 +76,8 @@ export function verifyInvoiceQr(xml: string, expectedHash: string) {
         return nodes[0].content;
       };
       one(qrPath + "/cbc:ID");
-      const decoded = decode(one(qrPath + "/cac:Attachment/cbc:EmbeddedDocumentBinaryObject"));
+      const payload = one(qrPath + "/cac:Attachment/cbc:EmbeddedDocumentBinaryObject");
+      const decoded = decode(payload);
       const { seller, vatNumber, timestamp: time, total, vat, invoiceHash: hash } = decoded.fields;
       const supplier = "/*/cac:AccountingSupplierParty/cac:Party";
       const tax = '/*/cac:TaxTotal/cbc:TaxAmount[@currencyID="SAR"]';
@@ -91,7 +92,7 @@ export function verifyInvoiceQr(xml: string, expectedHash: string) {
           hash !== expectedHash || invoiceHash(xml) !== expectedHash) {
         return { status: "MISMATCH" as const, trustChain };
       }
-      return { status: "VERIFIED" as const, trustChain, ...decoded };
+      return { status: "VERIFIED" as const, trustChain, payload, ...decoded };
     });
   } catch {
     return { status: "MALFORMED" as const, trustChain };

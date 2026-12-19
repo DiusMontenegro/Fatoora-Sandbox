@@ -1,0 +1,5 @@
+/* Next's idle launcher floats over the ledger in dev only. Never cover
+   product pixels or suppress diagnostics; the spec also rejects issues. */
+#devtools-indicator:has([data-next-badge]):not(:has([data-issues-open])) {
+  visibility: hidden;
+}

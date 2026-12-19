@@ -30,6 +30,7 @@
     "next": "16.5.0",
     "pg": "^8.16.0",
     "postcss": "8.5.34",
+    "qrcode.react": "4.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwindcss": "4.3.5"
