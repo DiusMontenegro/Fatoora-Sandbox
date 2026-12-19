@@ -29,6 +29,7 @@ test.describe("Design MAX synthetic fixture", () => {
     const failures = observeFailures(page);
     await page.goto("/design-max-fixture");
 
+    await expect(page.getByRole("main")).toHaveAttribute("data-hydrated", "true");
     await expect(page.getByRole("heading", { name: "Confirm fixture details" })).toBeVisible();
     const input = page.getByRole("textbox", { name: "Display name" });
     const confirm = page.getByRole("button", { name: "Confirm" });

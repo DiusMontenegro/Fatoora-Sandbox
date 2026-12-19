@@ -3,6 +3,11 @@
 import { CheckCircle2, Layers, UserRound } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+// React attaches the ref at commit, after hydrating the form's server HTML.
+function markHydrated(main: HTMLElement | null) {
+    if (main) main.dataset["hydrated"] = "true";
+}
+
 export function DesignMaxFixture() {
     const [name, setName] = useState("");
     const [submitted, setSubmitted] = useState(false);
@@ -13,7 +18,7 @@ export function DesignMaxFixture() {
     }
 
     return (
-        <main className="min-h-screen">
+        <main ref={markHydrated} className="min-h-screen">
             <header className="border-b border-(--color-border) px-(--space-page) py-4">
                 <div className="mx-auto flex max-w-6xl items-center gap-3 text-sm">
                     <Layers aria-hidden="true" size={20} />
