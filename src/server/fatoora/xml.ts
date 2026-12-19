@@ -10,8 +10,7 @@ const ns = {
 };
 const invoiceNamespace = ubl + "Invoice-2";
 
-// Security standard §2.3.3 and BR-KSA-26. This computes a digest, not signature verification.
-export function invoiceHash(xml: string): string {
+export function withInvoiceDocument<T>(xml: string, read: (doc: XmlDocument, namespaces: typeof ns) => T): T {
   let doc: XmlDocument | undefined;
   try {
     if (typeof xml !== "string" || Buffer.byteLength(xml) > 1_048_576 ||
@@ -20,6 +19,17 @@ export function invoiceHash(xml: string): string {
     if (doc.warnings.length || doc.root.name !== "Invoice" || doc.root.namespaceUri !== invoiceNamespace) {
       throw new Error();
     }
+    return read(doc, ns);
+  } catch {
+    throw new Error("Invalid invoice XML");
+  } finally {
+    doc?.dispose();
+  }
+}
+
+// Security standard §2.3.3 and BR-KSA-26. This computes a digest, not signature verification.
+export function invoiceHash(xml: string): string {
+  return withInvoiceDocument(xml, (doc, ns) => {
     // Remove descendants first; deleting a parent frees its subtree. Keep adjacent whitespace.
     const excluded = doc.find(
       "//ext:UBLExtensions | //cac:Signature | //cac:AdditionalDocumentReference[cbc:ID='QR']", ns,
@@ -27,11 +37,7 @@ export function invoiceHash(xml: string): string {
     for (const node of excluded.reverse()) node.remove();
     const canonical = doc.canonicalizeToString({ mode: XmlC14NMode.XML_C14N_1_1, withComments: false });
     return createHash("sha256").update(canonical, "utf8").digest("base64");
-  } catch {
-    throw new Error("Invalid invoice XML");
-  } finally {
-    doc?.dispose();
-  }
+  });
 }
 
 function group(parent: XmlElement, name: string) {

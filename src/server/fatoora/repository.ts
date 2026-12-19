@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { initialPih, type InvoiceInput } from "../../domain/fatoora/invoice";
 import { getPool } from "../db";
+import { verifyInvoiceQr } from "./qr";
 import { generateInvoice, invoiceHash } from "./xml";
 
 type Head = { nextIcv: number; previousHash: string; activeUuid: string | null };
@@ -16,6 +17,11 @@ type Outcome =
   | { status: "REJECTED" | "UNKNOWN"; codes: string[] };
 type DefinitiveOutcome = Extract<Outcome, { status: "CLEARED" }> | { status: "REJECTED"; codes: string[] };
 type Verification = { ok: true; checked: number } | { ok: false; brokenIcv: number };
+type ChainReport = { ok: boolean; checked: number; brokenIcv: number | null };
+type ChainHead = { id: string; next_icv: string; previous_hash: string };
+type HistoryRow = Pick<InvoiceRow, "icv" | "uuid" | "invoice_hash" | "pih" | "vat" | "gross" | "status"> & {
+  issued_at: Date; codes: string[]; stamped_xml: string | null;
+};
 
 export class InvoiceConflict extends Error {}
 export class InvoiceQuotaExceeded extends Error {}
@@ -163,33 +169,80 @@ export function createInvoiceRepository(pool = getPool()) {
     completeSubmission: (device: string, uuid: string, outcome: Outcome) => transition(device, uuid, outcome, "PENDING", true),
     // Operator only: call with verified evidence; never from HTTP or a retry path.
     reconcileOutcome: (device: string, uuid: string, outcome: DefinitiveOutcome) => transition(device, uuid, outcome, "UNKNOWN"),
+    async listInvoices(limit: number, cursor: string | null) {
+      const rows = await transaction(async client => {
+        if (cursor) {
+          const anchor = await client.query("SELECT 1 FROM invoices WHERE uuid = $1", [cursor]);
+          if (!anchor.rowCount) return null;
+        }
+        const page = await client.query<HistoryRow>(`
+          SELECT uuid, icv, issued_at, status, gross, vat, invoice_hash, pih, codes, stamped_xml
+          FROM invoices
+          WHERE $2::uuid IS NULL OR (issued_at, uuid) < (SELECT issued_at, uuid FROM invoices WHERE uuid = $2)
+          ORDER BY issued_at DESC, uuid DESC LIMIT $1`, [limit + 1, cursor]);
+        return page.rows;
+      }, true);
+      if (!rows) return null;
+      const page = rows.slice(0, limit);
+      return {
+        invoices: page.map(row => ({
+          uuid: row.uuid, icv: Number(row.icv), issuedAt: row.issued_at.toISOString(), status: row.status,
+          total: row.gross, vat: row.vat, invoiceHash: row.invoice_hash, pih: row.pih,
+          codes: row.codes.filter(code => code && code.length <= 64 && !/[^a-zA-Z0-9_.-]/.test(code)),
+          qr: row.status === "CLEARED" ? verifyInvoiceQr(row.stamped_xml ?? "", row.invoice_hash) : null,
+        })),
+        nextCursor: rows.length > limit ? page.at(-1)?.uuid ?? null : null,
+      };
+    },
+    async verifyPublishedChains(): Promise<ChainReport> {
+      return transaction(async client => {
+        // The public demo normally has one device. Include retired chains so a
+        // configuration change cannot silently drop issued invoices from verification.
+        const { rows } = await client.query<ChainHead>(
+          "SELECT id, next_icv, previous_hash FROM devices ORDER BY id");
+        let checked = 0;
+        for (const current of rows) {
+          const report = await verifyDevice(client, current);
+          checked += report.checked;
+          if (!report.ok) return { ...report, checked };
+        }
+        return { ok: true, checked, brokenIcv: null };
+      }, true);
+    },
     async verifyChain(device: string): Promise<Verification> {
       return transaction(async client => {
-        const { rows: [current] } = await client.query<{ next_icv: string; previous_hash: string }>(
-          "SELECT next_icv, previous_hash FROM devices WHERE id = $1", [device]);
+        const { rows: [current] } = await client.query<ChainHead>(
+          "SELECT id, next_icv, previous_hash FROM devices WHERE id = $1", [device]);
         if (!current) throw new Error("Invoice device not found");
-        const limit = Number(current.next_icv);
-        let next = 1;
-        let previous = initialPih;
-        for (;;) {
-          const { rows } = await client.query<Pick<InvoiceRow, "icv" | "pih" | "original_xml" | "xml_hash" | "invoice_hash">>(`
-            SELECT icv, pih, original_xml, xml_hash, invoice_hash FROM invoices
-            WHERE device_id = $1 AND icv >= $2 ORDER BY icv LIMIT 20`, [device, next]);
-          for (const row of rows) {
-            if (Number(row.icv) !== next || next >= limit || row.pih !== previous || !hashesMatch(row)) {
-              return { ok: false, brokenIcv: next };
-            }
-            previous = row.invoice_hash;
-            next++;
-          }
-          if (rows.length < 20) break;
-        }
-        if (next !== limit) return { ok: false, brokenIcv: next };
-        if (previous !== current.previous_hash) return { ok: false, brokenIcv: Math.max(1, next - 1) };
-        return { ok: true, checked: next - 1 };
+        const { checked, brokenIcv } = await verifyDevice(client, current);
+        return brokenIcv === null ? { ok: true, checked } : { ok: false, brokenIcv };
       }, true);
     },
   };
+}
+
+async function verifyDevice(client: PoolClient, current: ChainHead): Promise<ChainReport> {
+  const limit = Number(current.next_icv);
+  let next = 1;
+  let previous = initialPih;
+  for (;;) {
+    const { rows } = await client.query<Pick<InvoiceRow, "icv" | "pih" | "original_xml" | "xml_hash" | "invoice_hash">>(`
+      SELECT icv, pih, original_xml, xml_hash, invoice_hash FROM invoices
+      WHERE device_id = $1 AND icv >= $2 ORDER BY icv LIMIT 20`, [current.id, next]);
+    for (const row of rows) {
+      if (Number(row.icv) !== next || next >= limit || row.pih !== previous || !hashesMatch(row)) {
+        return { ok: false, checked: next - 1, brokenIcv: next };
+      }
+      previous = row.invoice_hash;
+      next++;
+    }
+    if (rows.length < 20) break;
+  }
+  if (next !== limit) return { ok: false, checked: next - 1, brokenIcv: next };
+  if (previous !== current.previous_hash) {
+    return { ok: false, checked: next - 1, brokenIcv: Math.max(1, next - 1) };
+  }
+  return { ok: true, checked: next - 1, brokenIcv: null };
 }
 
 function hashesMatch(row: Pick<InvoiceRow, "original_xml" | "xml_hash" | "invoice_hash">) {

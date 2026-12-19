@@ -10,7 +10,7 @@
 | T04 | DONE | Live sandbox SBX-1 CLEARED, PASS, no warnings/errors, stamped UUID and hash matched; 25 focused; Local and Release passed |
 | T05 | DONE | 7 PostgreSQL acceptance tests; Neon fatoora-dev migration and rerun verified; Local and Release passed |
 | T06 | DONE | 13 focused T06 tests; two-client idempotency, quota and recovery; Local and Release passed; P09 resolved |
-| T07 | NOT STARTED | - |
+| T07 | DONE | 21 focused; saved T04 stamp and 3 official QR examples verified; Local and Release passed |
 | T08 | NOT STARTED | - |
 | T09 | NOT STARTED | - |
 
@@ -121,3 +121,15 @@ Timeout, interrupted request, HTTP 401/403/500 and stale PENDING held issuance w
 P09: focused verification opened c17f208; repair 6792ca9 passed focused proof but Local stopped at the existing port-10000 Next preview lock. Repair 892af43 stopped only that verified workspace preview and reran Local; recovery resolved 4dbbdf6. No check or baseline changed.
 
 Node 22.24.0: npm run local:gate and npm run verify -- release passed with loopback/offline settings: 35 guardrail, 192 Vitest, 5 pytest, 6 Playwright, typecheck, lint, Ruff and Docker health/failure/recovery, non-root and fixture exclusion. Local image sha256:5612ae1fe0e9af698bc8d5b293940dd950343ee8409b1275b1feb044031e186e; Release source, dependency and exact-image security passed on sha256:0c9701b30e9bc901ad48802c127b0857d3526bf7fc7bae798617792ee10ae1bd. Traceability and diff checks passed. Live clearance was not exercised; no remote DB changes, push or deployment. T07 is dependency-ready and requires separate approval; not started.
+
+### 2026-12-19 · T07 P06 — PRD-07-001 only
+
+Owner approved T07 only. Clean HEAD `0a961488` confirmed T06 DONE and recovery resolved at `4dbbdf6`. `npm run ticket:context` selected T07; `node scripts/recovery.mjs execute T07` cleared execution. Backend only; no UI, snapshot, schema or lockfile changes.
+
+**QR contract and proof.** Followed the [official ZATCA security requirements page](https://zatca.gov.sa/en/E-Invoicing/SystemsDevelopers/Pages/Security-Requirements.aspx) to [Security Features v1.2, 2023-05-19](https://zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20230519_ZATCA_Electronic_Invoice_Security_Features_Implementation_Standards_vF.pdf), §4.1 and table 3 (SHA-256 `9049935ee34f9d491c592151506984944d036b5f946f77b443321bf580e704d4`). Enforced the 700-character Base64 limit, byte-based TLV, and exact field checks. The published sandbox clearance examples carry tag 6 as 44 canonical Base64 characters rather than 32 raw bytes; accepted both representations only when they decode to the expected digest. Three distinct published clearance examples and the saved T04 synthetic clearance returned VERIFIED offline. The saved T04 stamp also matched its recorded digest and had tags 7 and 8; optional tags are reported by presence only. No signature validity, trust chain, phone scan or production compliance was certified. Missing QR is explicitly MISSING while clearance remains CLEARED; no substitute data is returned.
+
+**Read API proof.** GET /api/invoices uses a UUID cursor and immutable issued timestamp/UUID descending order (default 20, maximum 100); only allowlisted fields, sanitized codes and structurally verified QR fields are public. GET /api/chain/verify reads a consistent snapshot, returning integrity, checked count and first broken ICV. The disposable PostgreSQL 16 suite used a read-only connection to prove empty/populated history, tie ordering across pages, preserved stale PENDING and missing-QR CLEARED states, chain tampering and missing-tail detection, no outbound calls, and sanitized 503s on actual SQL failure. No remote database writes or new ZATCA submissions.
+
+**Checks.** `node node_modules/vitest/vitest.mjs run tests/fatoora-t07.test.ts` reproduced missing route before implementation; with `FATOORA_TEST_POSTGRES=1` it passed 21/21. Node 22.24.0: `npm run local:gate` passed with loopback/offline settings: 35 guardrail, 213 Vitest, 5 pytest, 6 Playwright, typecheck, lint, Ruff, Docker health/failure/recovery, non-root, fixture exclusion and cleanup. Local image `sha256:db30114aead042481886d5e1faf481b57bda47f296b8ae9e76f39aea84398c32`.
+
+`npm run verify -- release` passed with the same overrides, counts and Docker proof; source, dependency and exact-image security passed on `sha256:17f33d34544466dcc53c2bb918857eb9bb6ea45217754e1bce658596ef791b6e`. Final diff and traceability checks passed; recovery state T07 clear. T08 is dependency-ready pending separate approval; not started. No push or deployment.
