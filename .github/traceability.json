@@ -125,15 +125,18 @@
     {
       "id": "T09",
       "requirements": [
+        "PRD-08-001",
         "PRD-09-001"
       ],
       "dependsOn": [
         "T08"
       ],
       "tests": [
+        "tests/e2e/design-max.visual.spec.ts",
+        "tests/e2e/fatoora-t08.spec.ts",
         "tests/e2e/fatoora-t09.spec.ts"
       ],
-      "visual": false,
+      "visual": true,
       "manualOnlyReason": ""
     }
   ]

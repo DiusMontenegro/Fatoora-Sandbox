@@ -72,4 +72,6 @@ Proof — npx playwright test tests/e2e/fatoora-t08.spec.ts then npm run local:g
 
 Run ten sequential issuances including a controlled rejection on isolated fixtures. Prove chain and persistence after restart. Check no secrets in public responses or logs. Record timings, dependency versions and evidence against commit. Run Local then release checks and P19 review. P20 deployment and live smoke follow approval only. Use verified image digest and separate runtime secrets. Never reset shared history.
 
-Proof — npx playwright test tests/e2e/fatoora-t09.spec.ts then npm run local:gate.
+**PRD-08-001** · T09 rechecks the T08 dashboard without changing its design. On Ubuntu 24.04, install pinned DejaVu packages and resolve generic families only in the Playwright process tree. Fail on unexpected font selection. The separate [candidate config](playwright.candidates.config.ts) redirects snapshots outside approved directories; normal gates compare only approved platform images.
+
+Proof — follow the [visual review runbook](docs/runbooks/visual-review.md), then npx playwright test tests/e2e/fatoora-t09.spec.ts and npm run local:gate.

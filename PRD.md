@@ -40,6 +40,8 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 **PRD-09-001** · Publishable package includes README, diagram, spec-to-code map, limitations, setup and rollback, 60-second recording and deployment instructions. Measure ten warm calls targeting median ≤5 s and one cold load targeting ≤60 s. Record misses. Public URL verification requires separate deployment approval.
 
+T09 visual acceptance (P11): preserve all 21 Windows comparisons, match all six existing Linux fixture images and obtain human review of 15 Linux dashboard images before baseline inclusion. A repeat capture is not approval.
+
 ### Reference register
 
 - [ZATCA technical guideline, especially rejected documents](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/E-invoicing-Detailed-Technical-Guideline.pdf)

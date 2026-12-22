@@ -23,4 +23,6 @@ Empty → “Generate your first sample”. Busy → disable repeat clicks and a
 Native controls, visible focus, keyboard expansion with aria-expanded, polite live updates, error summary with focus, reduced motion, contrast ≥4.5:1 for normal text. No essential information conveyed by color. Verify 200% zoom and screen-reader labels.
 
 ## 8. Evidence
+T09 Linux parity uses the same five dashboard states at 390×844, 768×1024 and 1440×900. Review typography, wrapping, status visibility and overflow independently on Linux. Preserve Windows references and the existing 0.1% pixel-difference limit.
+
 T08 captures 390×844 and 1440×900 at fixed time with seeded offline responses. Check empty, success, expanded warning, broken chain and unknown states. Use axe plus keyboard walkthrough and phone scan. Approve screenshots outside gates. T09 records warm/cold timings including provider wake time. An upstream cold start may precede any app HTML.
