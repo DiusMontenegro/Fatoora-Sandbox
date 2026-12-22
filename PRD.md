@@ -24,6 +24,8 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 **PRD-05-001** · Use one shared device chain. After A clears and B is explicitly rejected, C uses ICV 3 and B’s hash. Before issuance a validation failure consumes nothing. Never reuse a generated counter. Verification checks every generated document and reports the first broken ICV without writing.
 
+**PRD-05-002** · T09 P11 integrity hold. Before any new issuance the server must validate the published chain, including rejected records. On mismatch or inability to verify, admit nothing: zero new invoice rows, counter advances, head changes or outbound submissions, including under concurrency. Keep existing results replayable without resubmission. Never repair or rewrite history automatically. Preserve read-only history, QR inspection and verification. Disable Generate on detected failure, retain the warning and provide operator guidance. Measure the impact against the same ten warm synthetic workflows.
+
 ## 6. Public API and recovery
 
 **PRD-06-001** · A repeated request key returns its original result without a second submission. Overlapping distinct requests return 409 while busy. Enforce 100 accepted generations per rolling 24 hours globally, including rejected outcomes. Return 429 before a new write or POST. A timeout is UNKNOWN. Never silently regenerate or retry.

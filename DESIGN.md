@@ -19,6 +19,8 @@ Show ICV, issued time, amount, VAT and status. Expand inline for UUID, hash, PIH
 ## 6. State contract
 Empty → “Generate your first sample”. Busy → disable repeat clicks and announce progress. Show Cleared, Cleared with warnings, Rejected, Pending and Unknown with text and icons. Unknown → “Outcome uncertain. Generation paused for review.” 409 refreshes history, 429 shows next available time, 503 preserves existing rows. A broken chain names the first mismatch. A new issuance invalidates a prior OK badge. Distinguish integrity from clearance.
 
+T09 P11 integrity hold: a failed check or server integrity refusal disables Generate and announces the hold, first known mismatch and operator next step. Refresh, paging, QR and details must remain usable. Do not dismiss the hold on navigation, refresh or a failed recheck; re-enable only after successful revalidation and clearance of other holds. Verify mobile, tablet and desktop. Review any changed broken-state images separately on both platforms; never replace approved references without explicit approval.
+
 ## 7. Accessibility
 Native controls, visible focus, keyboard expansion with aria-expanded, polite live updates, error summary with focus, reduced motion, contrast ≥4.5:1 for normal text. No essential information conveyed by color. Verify 200% zoom and screen-reader labels.
 

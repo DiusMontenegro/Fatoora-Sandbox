@@ -6,6 +6,7 @@
     "PRD-03-001",
     "PRD-04-001",
     "PRD-05-001",
+    "PRD-05-002",
     "PRD-06-001",
     "PRD-07-001",
     "PRD-08-001",
@@ -125,6 +126,7 @@
     {
       "id": "T09",
       "requirements": [
+        "PRD-05-002",
         "PRD-08-001",
         "PRD-09-001"
       ],
@@ -132,6 +134,8 @@
         "T08"
       ],
       "tests": [
+        "tests/fatoora-t05.test.ts",
+        "tests/fatoora-t06.test.ts",
         "tests/e2e/design-max.visual.spec.ts",
         "tests/e2e/fatoora-t08.spec.ts",
         "tests/e2e/fatoora-t09.spec.ts"
