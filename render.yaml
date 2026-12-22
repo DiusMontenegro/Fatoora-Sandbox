@@ -9,3 +9,8 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      # Read-only until a separate approval covers device files and exact origin.
+      - key: FATOORA_OFFLINE
+        value: "1"
+      - key: FATOORA_ENABLE_GENERATION
+        value: "0"

@@ -176,10 +176,16 @@ describe.skipIf(!enabled)("T05 disposable PostgreSQL", () => {
     try {
       await mutate();
       expect(await repo.verifyChain(device)).toEqual({ ok: false, brokenIcv: 1 });
+      const other = await fixture();
+      await expect(other.repo.issue(other.device, randomUUID(), initial, details)).rejects.toThrow(/integrity/i);
+      expect(await other.repo.getHead(other.device)).toEqual(initial);
       await pool.query("UPDATE invoices SET original_xml = $2 WHERE uuid = $1", [a.uuid, a.xml]);
       await pool.query("UPDATE devices SET active_uuid = NULL WHERE id = $1", [device]);
       await pool.query("DELETE FROM invoices WHERE uuid = $1", [b.uuid]);
       expect(await repo.verifyChain(device)).toEqual({ ok: false, brokenIcv: 2 });
+      const unchanged = await repo.getHead(device);
+      await expect(repo.issue(device, randomUUID(), unchanged, details)).rejects.toThrow(/integrity/i);
+      expect(await repo.getHead(device)).toEqual(unchanged);
       expect(await repo.getHead(device)).toMatchObject({ nextIcv: 3, previousHash: b.hash });
     } finally { await pool.query("ALTER TABLE invoices ENABLE TRIGGER invoice_immutable"); }
   });

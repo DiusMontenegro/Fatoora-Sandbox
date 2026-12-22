@@ -103,8 +103,7 @@ export async function historyPage(cursor = "", limit = 20): Promise<History> {
   throw new Error("Invalid history");
 }
 
-export async function verifyChain(): Promise<Chain> {
-  const data = await get("/api/chain/verify");
+export function readChain(data: unknown): Chain {
   if (record(data)) {
     const { ok, checked, brokenIcv } = data;
     if (count(checked) && ((ok === true && brokenIcv === null) ||
@@ -113,12 +112,25 @@ export async function verifyChain(): Promise<Chain> {
   throw new Error("Invalid chain");
 }
 
-export async function generate(): Promise<Receipt | "conflict" | "quota" | "disabled"> {
+export async function verifyChain(): Promise<Chain> {
+  return readChain(await get("/api/chain/verify"));
+}
+
+export async function generate(): Promise<Receipt | "conflict" | "quota" | "disabled" | { integrity: Chain | null }> {
   const response = await fetch("/api/invoice/generate", {
     method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
     redirect: "error", signal: AbortSignal.timeout(30000),
   });
-  if (response.status === 409) return "conflict";
+  if (response.status === 409 || response.status === 503) {
+    const data: unknown = await response.json();
+    if (record(data) && response.status === 409 && data["status"] === "CHAIN_BROKEN" && data["ok"] === false) {
+      return { integrity: readChain(data) };
+    }
+    if (record(data) && response.status === 503 && data["status"] === "CHAIN_UNAVAILABLE") {
+      return { integrity: null };
+    }
+    if (response.status === 409) return "conflict";
+  }
   if (response.status === 429) return "quota";
   if (response.status === 403 || response.status === 400) return "disabled";
   if (response.ok) {

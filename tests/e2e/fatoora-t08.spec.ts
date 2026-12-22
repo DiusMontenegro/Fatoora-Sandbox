@@ -204,6 +204,70 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 768, 1440]) {
+  test("integrity hold survives inspection, navigation, reload and failed recheck at " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await sandbox(page, Array.from({ length: 21 }, (_, i) => sample(21 - i)));
+    state.broken = true;
+    await page.goto("/");
+    await verify(page).click();
+    const mismatch = page.getByText(/First mismatch at ICV 2/);
+    await expect(mismatch).toBeVisible();
+    await expect(generate(page)).toBeDisabled();
+    await expect(page.getByText(/contact the operator/i)).toBeVisible();
+    await row(page, 21).click();
+    await page.getByRole("button", { name: /Inspect QR/ }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(row(page, 1)).toBeVisible();
+    await expect(generate(page)).toBeDisabled();
+    await refresh(page).click();
+    await expect(row(page, 21)).toBeVisible();
+    await page.reload();
+    await expect(row(page, 21)).toBeVisible();
+    await expect(generate(page)).toBeDisabled();
+    await page.route("**/api/chain/verify", route => route.abort(), { times: 1 });
+    await verify(page).click();
+    await expect(page.getByText(/verification unavailable/i)).toBeVisible();
+    await expect(mismatch).toBeVisible();
+    await expect(generate(page)).toBeDisabled();
+    state.broken = false;
+    await verify(page).click();
+    await expect(generate(page)).toBeEnabled();
+    expect(state.posts).toHaveLength(0);
+  });
+}
+
+test("integrity hold on server verification outage keeps inspection available", async ({ page }) => {
+  await sandbox(page, [sample(1)]);
+  await page.route("**/api/invoice/generate", route =>
+    route.fulfill({ status: 503, json: { status: "CHAIN_UNAVAILABLE" } }));
+  await page.goto("/");
+  await generate(page).click();
+  await expect(page.getByText("Chain verification unavailable")).toBeVisible();
+  await expect(generate(page)).toBeDisabled();
+  await refresh(page).click();
+  await expect(row(page, 1)).toBeVisible();
+  await expect(generate(page)).toBeDisabled();
+  await verify(page).click();
+  await expect(generate(page)).toBeEnabled();
+});
+
+test("integrity hold on unavailable verification is independent of pending issuance", async ({ page }) => {
+  const state = await sandbox(page, [sample(1)]);
+  await page.goto("/");
+  await page.route("**/api/chain/verify", route => route.abort(), { times: 1 });
+  await verify(page).click();
+  await expect(page.getByText(/verification unavailable/i)).toBeVisible();
+  await expect(generate(page)).toBeDisabled();
+  state.invoices = [sample(2, "PENDING")];
+  await refresh(page).click();
+  await verify(page).click();
+  await expect(page.getByText("Chain verified")).toBeVisible();
+  await expect(generate(page)).toBeDisabled();
+  expect(state.posts).toHaveLength(0);
+});
+
 for (const width of [360, 390, 720, 768, 1440]) {
   test("reflow, missing and invalid codes at " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 720 ? 450 : 900 });
@@ -248,6 +312,7 @@ for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]] as const) {
         state.broken = scenario === "broken";
         await verify(page).click();
         await expect(page.getByText(state.broken ? /First mismatch at ICV 2/ : /4 invoices checked/)).toBeVisible();
+        if (state.broken) await expect(generate(page)).toBeDisabled();
       }
       await page.mouse.move(0, 0);
       await accessible(page);

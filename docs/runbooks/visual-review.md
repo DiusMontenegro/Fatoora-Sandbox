@@ -77,30 +77,54 @@ initial and success states at the three standard viewport widths (six images).
 Client UI tickets add their own screenshot assertions for approved critical states.
 A 0.1% pixel-difference limit is the initial tolerance, not a design score.
 
-**One-time starter setup:** the archive intentionally contains no unverified PNGs.
-After human authorization and locked dependency installation, stop other preview
-servers and run from the repo root:
-
-```sh
-npm run visual:baselines -- --review-required tests/e2e/design-max.visual.spec.ts
-```
-
-Review all six PNGs against the rendered fixture and approve explicitly. Commit
-only the approved baseline PNGs in `tests/e2e/design-max.visual.spec.ts-snapshots/`.
-They are OS-specific (e.g. `-win32.png`, `-linux.png`) because fonts and rasterization
-vary. To generate Linux fixture candidates matching the Ubuntu 24.04 CI runner,
-run the separate manual GitHub workflow **Visual baseline candidates (manual
-review only)** on the intended trusted candidate branch. Download its artifact,
-review the images and copy approved PNGs into that same directory. Do not treat the
-capture workflow as CI verification; commit the images and rerun the real CI.
-
-For a new client screen, use the same explicit capture command with the relevant
-client `tests/e2e/...spec.ts` path on the supported local platform and Linux test
-environment. Use synthetic data only, fixed fonts/locale and deterministic state.
-Never use a capture run as release proof or auto-update snapshots in CI. If a
-change is intentional, review before/after images and approve the diff; otherwise
-fix the regression. An OS/browser/font change may require a new reviewed baseline.
+References are platform-specific. This project already has six approved fixture
+images and 15 approved dashboard images per platform. Do not regenerate them.
+For an intentional future change, review before/after images and obtain explicit
+approval; otherwise fix the regression.
 
 Run `npm run verify -- local` after approval, and the Release Gate before release.
 The compare test does not replace human visual inspection, actual keyboard tests,
 security, or project acceptance.
+
+## 7. Linux visual tests
+
+Use Ubuntu 24.04 x86-64, Node 22.18+ within 22.x and a fresh checkout without
+live configuration. Stop other Next dev servers. Playwright starts its own
+server at 127.0.0.1:10010. From the repository root:
+
+```sh
+npm ci --no-audit --no-fund
+npx playwright install --with-deps chromium
+sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8 fonts-dejavu-mono=2.37-8
+export NEXT_TELEMETRY_DISABLED=1 FATOORA_OFFLINE=1 DATABASE_URL=postgresql://app:app@127.0.0.1:5432/app
+FONTCONFIG_FILE="$PWD/tests/e2e/linux-fonts.conf" fc-match system-ui
+npx playwright test tests/e2e/design-max.visual.spec.ts
+```
+
+Expect DejaVu Sans and six original comparisons in three tests. The Linux
+preflight also checks sans-serif and DejaVu Sans Mono for monospace. The
+application and Windows continue to use their own defaults. If selection
+differs, inspect font packages and the lockfile browser before comparing images.
+
+**Authorized candidate capture only**, not a gate. Use an unused output directory;
+retain earlier captures separately. The dashboard suite intercepts API requests
+with synthetic fixtures. Keep updates off for the second run.
+
+```sh
+set -eu
+out=playwright-report/linux-candidates
+test ! -e "$out"
+spec=tests/e2e/fatoora-t08.spec.ts
+npx playwright test --config playwright.candidates.config.ts "$spec" --update-snapshots=missing
+(cd "$out" && sha256sum fatoora-t08.spec.ts/*-linux.png > SHA256SUMS && test "$(wc -l < SHA256SUMS)" -eq 15)
+npx playwright test --config playwright.candidates.config.ts "$spec"
+(cd "$out" && sha256sum --check SHA256SUMS)
+```
+
+The manual **Visual baseline candidates** workflow also offers dashboard or
+fixture capture as a separate artifact, not a Release Gate. Review all five
+states at each width against DESIGN.md. Only after explicit human approval,
+copy the reviewed dashboard PNGs unchanged to
+`tests/e2e/fatoora-t08.spec.ts-snapshots/`, verify their hashes, and rerun
+`npx playwright test tests/e2e/fatoora-t08.spec.ts` with the normal config.
+Never promote the gallery, a capture run or a candidate comparison as acceptance.

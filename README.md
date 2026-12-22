@@ -1,64 +1,117 @@
 # Fatoora Sandbox
-Saudi B2B e-invoicing portfolio starter • MAHORAGA 4.1 • Neon • Docker • public demo
 
-**Start here.** This is the project before T01. The health endpoint and design fixture exist. The dashboard at / arrives in T08. The sandbox credentials, issuer, migrations and clearance API are ticket deliverables.
+**What happens when a clearance request fails after an invoice has already been issued?** This Saudi B2B e-invoicing demo follows one synthetic device from UBL generation to an inspectable ledger. A rejection stays in the chain. An uncertain response pauses issuance rather than risking a duplicate.
 
-## 1. Prepare once
-1. Extract the whole folder, including hidden files. Open this folder in VS Code and run `git init`. Use a full local Git history and set your own Git identity. Do not publish yet.
-2. Copy .env.example to .env. In Neon Connect select a dedicated development branch. Copy the pooled URL into DATABASE_URL and the connection with pooling off into DATABASE_URL_UNPOOLED. Keep the same database. Replace everything from the question mark onward in each URL with `?sslmode=verify-full`. Keep percent-encoded credentials. Leave ZATCA values blank. No third URL, Clerk or LLM key.
-3. Start Docker Desktop on Linux containers **before setup**. Use Node 22.18 or newer within 22.x, npm, Git, uv and Docker Compose v2. Allow ports 5432, 10000 and 10010. Keep shell database overrides unset.
-4. Review PRD.md, ARCHITECTURE.md, DESIGN.md and STATUS.md. If acceptable, use the prompt below. The initial commit is required for the recovery journal.
+[Watch the 60-second walkthrough](docs/demo/walkthrough.mp4) · [Mobile invoice details](docs/demo/mobile.png) · [Audit matrix](docs/t09-audit.md) · [Evidence ledger](STATUS.md)
 
-## 2. Paste into Astra in VS Code
-```text
-I approve the supplied Fatoora Rev 3 plan for setup only. Read AGENTS.md and README.md. Complete setup, then stop before T01. Check prerequisites and Git identity. Never display .env, database URLs or secrets. Verify git check-ignore .env and review staged paths and the secret scan. In this new dedicated repo only, record plan approval in STATUS.md and create the initial local commit of reviewed starter files, excluding .env and any unrelated changes. No push.
-Run npm run setup. After success run npm run db:check, node scripts/design-max.mjs, node scripts/traceability.mjs and npm run ticket:context. Confirm T01 only. Start npm run dev:local and verify /api/health returns 200 with both checks ok and /design-max-fixture loads. Leave preview available. Report PASS or BLOCKED, proof and next action in four lines. No product implementation, migrations, deployments, baseline updates or ticket transitions.
+![Desktop dashboard showing ten synthetic invoices, nine simulated clearances and an intact chain](docs/demo/dashboard.png)
+
+The recording and screenshots use real UI and local PostgreSQL with **simulated clearance, stamp and QR data**. No live submission is shown. Download the MP4 if GitHub does not preview it. This independent sandbox has **no legal or tax effect**.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI[Next.js dashboard] -->|empty POST + UUID key| API[Node route and service]
+  API -->|validate and reserve| DB[(PostgreSQL)]
+  API --> XML[UBL 2.1 and canonical hash]
+  API -->|once after commit| Z[ZATCA Integration Sandbox]
+  Z -->|response or timeout| API
+  API -->|conditional outcome| DB
+  UI -->|history and chain GET| R[Read models and QR checks]
+  R --> DB
+  H[Health GET] --> DB
+  H --> P[Local Python ping]
 ```
 
-Open [health](http://127.0.0.1:10000/api/health) and [preview](http://127.0.0.1:10000/design-max-fixture). Docker Desktop shows PostgreSQL. Next runs on the host. The Local Gate also builds a temporary image, exercises failure and recovery, then removes its smoke resources. Stop the preview before other gates.
+Next.js 16 App Router, React 19, strict TypeScript, Node 22, libxml2-wasm, pg, PostgreSQL 16 and qrcode.react. Python 3.12 is a bounded health worker, not an invoicing service. Docker packages the standalone server. Vitest, pytest, Playwright and axe exercise the boundaries.
 
-## 3. Start one ticket
-```text
-I approve T01 only. Follow P06 in .github/prompts and AGENTS.md. Read STATUS and npm run ticket:context. Confirm the selection matches. Write a focused failing test, implement the smallest complete change, prove adverse and recovery cases, inspect diff and run npm run local:gate. Respect P09/P10. Record actual proof and validate STATUS with node scripts/traceability.mjs. Return outcome, changed files, checks and next action. Propose one commit and stop.
+1. The browser supplies only a random UUID v4 `Idempotency-Key` and an empty body. The server checks exact origin, looks up replays and verifies device authorization. No caller-selected endpoint, seller, buyer or XML.
+2. A transaction serializes admission, locks the device heads and checks every published chain, including retired devices and rejected invoices. Only then can it construct the standard 388 invoice, save immutable content as PENDING and advance the counter and previous hash together. Invalid input rolls back. Three units at SAR 2,500 = 7,500 net + 1,125 VAT = **8,625 payable**.
+3. After commit, send once to the pinned sandbox. CLEARED requires a consistent validation result and matching stamped UUID and digest, not just HTTP 200. An explicit REJECTED still consumes the counter and contributes its hash to the next invoice.
+4. Timeout, interruption or ambiguous reply means UNKNOWN. A stale PENDING is checked after 60 seconds on replay/admission, **not** by history GET. Active work blocks distinct requests (409); the shared rolling limit of 100 includes rejections (429). A new key is not a retry.
+5. Preserve evidence and pause. An authorized operator must establish a definitive result before using the repository reconciliation operation on UNKNOWN. No public reset, automatic retry or reconciliation endpoint. Never edit issued rows or change device ID to bypass a hold. If unresolved, keep history and escalate for approved retirement.
+6. Expand rows to compare PIH with the preceding hash. Inspect QR compares seller, VAT ID, timestamp, total, VAT and digest. Verify chain recomputes stored content and links, **not** clearance or certificate trust. Totals describe the displayed page.
+
+### Operator response to an integrity hold
+
+For a mismatch (`409 CHAIN_BROKEN`) or an unavailable admission check (`503 CHAIN_UNAVAILABLE`), no new invoice is reserved or submitted. Existing request keys can still return their recorded results. A generic 503 is different: the submission may already have happened. Never retry an uncertain invoice with a fresh key.
+
+1. Keep generation off. Record the first reported ICV, time and affected environment. Preserve a protected database snapshot and sanitized diagnostic evidence. History, QR inspection and **Verify chain** remain available; refreshing is not a repair.
+2. Check database reachability, the configured branch, migration checksum and all published device histories against trusted evidence. Escalate any inconsistency to the operator responsible for data recovery. Do not edit invoices, reseed the head, delete rejected rows, change devices to bypass the hold or automatically replay submissions.
+3. After an authorized recovery or confirmed transient outage, run **Verify chain** again. Require a successful result and resolve any independent pending or unknown hold before considering re-enablement. A successful check is not permission for a live submission.
+
+Checking every published invoice costs more as history grows and holds admission locks longer. Concurrent attempts can receive 409. The control detects inconsistencies; it cannot authenticate a database rewritten consistently by a privileged owner.
+
+## Run locally without Neon or ZATCA
+
+Use a full Git checkout, **Node 22.18+ within 22.x** (not 24), npm, uv, Python 3.12 and Docker Desktop in Linux-container mode with Compose v2. Windows tests use Git for Windows OpenSSL. Start Docker. Use a fresh PowerShell with no database, port, NODE_ENV, Docker or Compose overrides. No environment file is needed for this path.
+
+```powershell
+node --version
+npm ci --no-audit --no-fund
+uv sync --project python-workers --locked --dev --python 3.12
+npm exec --offline -- playwright install chromium
+docker compose --env-file docker-local.example -f docker-compose.yml up -d --wait db
+$env:DATABASE_URL_UNPOOLED = 'postgresql://app:app@127.0.0.1:5432/app'
+try { node scripts/fatoora-migrate.mjs --local } finally { Remove-Item Env:DATABASE_URL_UNPOOLED }
+# Continue only after "Applied" or "Already applied".
+npm run dev:local
 ```
-Review and commit each completed ticket before changing the ID. For interrupted work use P07. Never start over to reset repair history. Before the first repair enroll your own Ed25519 **public SPKI** key with `node scripts/recovery.mjs enroll` via stdin, then review and commit it. See docs/traceability.md. Keep the private key outside the checkout and away from agents. This is separate from ZATCA signing. No approver identity is bundled.
 
-## Command guide
-| Command | Effect |
+Open [the dashboard](http://127.0.0.1:10000/). Check [health](http://127.0.0.1:10000/api/health), [history](http://127.0.0.1:10000/api/invoices) and [chain](http://127.0.0.1:10000/api/chain/verify): all should return 200. A fresh database has no invoices. **Generation is offline** even if a local environment file enables it. The button may still be visible; use the walkthrough or the isolated test below for issuance. Stop Next with Ctrl+C before running gates (one dev lock, test port 10010). Stop the database with `docker compose --env-file docker-local.example stop db`; keep the volume.
+
+### Avoid the localhost mismatch
+
+| Symptom | Diagnosis and action |
 |---|---|
-| npm run setup | Validate URL shape, restore locks, install Chromium, start local Postgres, run full Local Gate |
-| npm run db:check | Explicit read-only SELECT 1 on both Neon connections |
-| npm run dev:local | Local Docker database, offline mode |
-| npm run dev | Uses .env including Neon. Reserve for deliberate integration work |
-| npm run local:gate | Full Local Gate with loopback database and sandbox credentials blanked |
-| npm run ticket:context | Next eligible scope, read-only |
-| node scripts/traceability.mjs --release | Requires all tickets DONE. Expected to fail at setup |
+| Health 200 but history and chain 503 | Health runs SELECT 1, not a schema check. Apply the **local** migration above to the Compose database. Neither setup nor disposable tests migrate this volume. |
+| Empty history instead of existing records | `dev:local` overrides both URLs with host loopback on 5432. `npm run dev` loads Next environment files and may use Neon. Do not seed, reset or resubmit to make them match. |
+| Generation 403 despite working GETs | `http://localhost:10000` and `http://127.0.0.1:10000` are different origins. Use the exact configured scheme, host and port, no trailing slash. Do not broaden the allowlist. |
+| Container cannot reach DB | Loopback inside a container is the container itself. Local Docker smoke uses the isolated network alias `db:5432`; Compose starts **only PostgreSQL**. Render uses pooled Neon, not either local address. |
 
-No migration runs at setup. If a prerequisite fails, correct it and rerun setup. Never delete a volume or reset a remote database as a shortcut. The generic framework guide in FRAMEWORK.md is historical for startup instructions. Use this README for this project.
+## Configuration and secrets
 
-### Invoice schema
+For deliberate integration only, create a regular ignored `.env` from [.env.example](.env.example) without overwriting existing settings. Verify `git check-ignore .env`. Keep only this env file. Process variables take precedence in Next. **Check generation settings before starting plain dev**; use `npm run dev -- --hostname 127.0.0.1` only when the target is intended. Never put secrets in public variables, logs, screenshots or images.
 
-The Local and Release Gates apply the migration to their own disposable PostgreSQL. For a standalone local run, set `FATOORA_TEST_POSTGRES=1` in the shell and run `npm exec --offline -- vitest run tests/fatoora-t05.test.ts`.
+| Variable | Contract |
+|---|---|
+| `DATABASE_URL` | Runtime pooled [Neon](https://neon.com/docs/connect/connect-from-any-app) URL, first host label ending in `-pooler`, percent-encoded credentials and only `?sslmode=verify-full`. |
+| `DATABASE_URL_UNPOOLED` | Direct connection for the same development branch/database. Operator tooling only, not Render runtime. |
+| `PORT` | 10000 default. Local wrapper fixes it; container binds 0.0.0.0 on the supplied port. |
+| `FATOORA_OFFLINE`, `FATOORA_ENABLE_GENERATION` | Set 1 and 0 respectively for review. Offline takes precedence. Live sandbox generation requires explicit approval, enablement 1 and offline 0 or unset. |
+| `FATOORA_ORIGIN` | Exact trusted HTTPS origin; HTTP only on loopback. |
+| `FATOORA_DEVICE_ID`, `FATOORA_DEVICE_DIRECTORY` | One stable UUID v4 across replicas and absolute protected directory of separately onboarded demo records. Never reuse the spike device. |
+| `ZATCA_CSID`, `ZATCA_SECRET`, `ZATCA_PRIVATE_KEY_BASE64` | Leave blank. Environment credentials are not trusted. Device material must stay outside Git. |
+| `DAILY_INVOICE_LIMIT`, `ZATCA_TIMEOUT_MS` | Example values only. Code fixes admission at 100 per rolling 24 hours and clearance at 10 seconds. |
 
-For an approved, dedicated Neon development branch, confirm its **direct endpoint hostname** in Neon and run `node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST`. The migration uses only the unpooled connection from the verified pair in the local environment file; runtime still uses the pooled connection. DDL and checksum recording commit together. A failed transaction leaves the pre-migration schema intact; after a lost response, rerun against the same confirmed target to check the recorded checksum. After a successful migration, roll back the application if necessary and keep the additive schema and invoice history. Do not run destructive down SQL.
+`npm run setup` is an alternative bootstrap requiring a valid Neon **pair shape** in the file. It installs locks, starts Compose and runs Local without probing Neon. Still apply the local migration above. `npm run db:check` explicitly probes both Neon endpoints read-only. Only after separate branch and rollback approval use `node scripts/fatoora-migrate.mjs --approved-neon-endpoint HOST` with the confirmed direct host. Rerun the same target to verify the checksum after an uncertain commit. Never use production data.
 
-## Synthetic invoice generation
+## Requirements to code
 
-Generation is disabled by default. For an explicitly approved sandbox run, set
-`FATOORA_ENABLE_GENERATION=1`, set `FATOORA_ORIGIN` to the exact browser origin
-(HTTPS, or HTTP on loopback), and use one stable v4 UUID in `FATOORA_DEVICE_ID`
-across all instances sharing the database. Set `FATOORA_DEVICE_DIRECTORY` to
-the absolute path of the separately onboarded demo device's private records,
-not the T04 spike device. Leave the `ZATCA_*` credential slots blank; verified
-onboarding records supply authorization. Offline mode overrides enablement.
+| Reference | Implementation |
+|---|---|
+| [Developer Portal manual](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/DEVELOPER-PORTAL-MANUAL.pdf) · onboarding and API V2 | [Operator CLI](scripts/fatoora-onboard.mjs), [device binding](src/server/fatoora/onboarding.ts), [endpoint policy](src/server/fatoora/config.ts) |
+| [XML implementation standard v1.2](https://zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20230519_ZATCA_Electronic_Invoice_XML_Implementation_Standard_%20vF.pdf) · 388, 0100000, SAR and VAT | [Validation](src/domain/fatoora/invoice.ts), [UBL builder](src/server/fatoora/xml.ts) |
+| [Security features](https://zatca.gov.sa/en/E-Invoicing/SystemsDevelopers/Pages/Security-Requirements.aspx) · exclusions, C14N 1.1, SHA-256, TLV | [Hash](src/server/fatoora/xml.ts), [QR](src/server/fatoora/qr.ts) |
+| [Technical guideline](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/E-invoicing-Detailed-Technical-Guideline.pdf) · rejected documents and continuity | [Clearance](src/server/fatoora/clearance.ts), [transactions](src/server/fatoora/repository.ts), [constraints](migrations/001_fatoora.sql) |
 
-`POST /api/invoice/generate` requires `Origin`, a fresh UUID v4
-`Idempotency-Key`, and no body. Repeat the same key to read the recorded
-result, never to submit again. A PENDING reservation older than 60 seconds
-becomes UNKNOWN on access. UNKNOWN holds the device until a separately
-authorized operator reconciles against definitive evidence. Do not retry
-clearance, change the device ID to bypass the hold, or modify issued history.
-There is no public reconciliation endpoint.
+## Verification and limits
 
-## Verification-first workflow
-Prefer enforced types, schemas and database constraints. Add narrowly scoped lint only for repeated mistakes. Keep explanations short and put reproducible proof in STATUS. Use targeted tests during edits, full Local at closure and Release for promotion. Keep gate logs local. Compare per-ticket minutes, repairs, failed checks and actual usage when available. No fixed token ratio is enforced or measured.
+On Ubuntu 24.04, follow the [Linux font setup and review procedure](docs/runbooks/visual-review.md#7-linux-visual-tests). Each platform compares six fixture images and 15 owner-approved dashboard images. Verification never writes reference images.
+
+```powershell
+npm exec --offline -- playwright test tests/e2e/fatoora-t09.spec.ts
+npm run local:gate
+```
+
+The focused test routes real dashboard requests over private IPC to Node handlers and restarts both the worker and disposable PostgreSQL. It replaces device authorization and outbound transport, not invoice construction, storage, QR or verification. This is **not** proof of live HTTP clearance. See the [matrix](docs/t09-audit.md) for timings, acceptance and gaps. Local includes the full browser suite and Docker outage/recovery. Release adds pinned Trivy 0.77.0 and dependency checks; run `npm run verify -- release` with explicit loopback database URLs and offline generation, not live credentials. Never regenerate baselines during verification.
+
+Public synthetic records only. No login, tenant isolation, real taxpayer intake, B2C, production signing, signature/trust-chain validation or certification. Origin checks are not user authentication. Missing QR fails demo acceptance even if clearance is confirmed. Full-history verification scales with history; local timings are not a hosted SLA.
+
+## Deployment and rollback — approval required
+
+1. Review [audit evidence and limitations](docs/t09-audit.md). Require all tickets DONE, approved visual references, passing Local and Release gates, release traceability, a reviewed exact commit and successful manual CI export. Follow the [promotion runbook](docs/runbooks/image-promotion.md) to verify archive, image ID and registry config. A local image ID is **not** a registry digest.
+2. Confirm the dedicated sandbox database schema and rollback compatibility. Record the prior healthy digest. After approval, replace only the placeholder on the deployment branch of [render.yaml](render.yaml) with the verified immutable registry reference. Use an [image-backed Render service](https://render.com/docs/deploying-an-image), Auto Sync off, manual approval and pooled runtime URL only.
+3. Start read-only. Before any separately approved generation, verify a protected regular-file mount readable by UID 10001 for the device key, compliance and issuance records, exact HTTPS origin and stable device ID. No keys in the image. Confirm deployed digest, health, history, chain and dashboard. A live submission needs its own permission.
+4. On failure disable generation, preserve pending evidence, obtain rollback approval, restore the prior compatible digest and manually sync. Recheck digest and reads. Keep the additive schema and issued history. Never drop a volume, rewind a counter or replay an uncertain POST.

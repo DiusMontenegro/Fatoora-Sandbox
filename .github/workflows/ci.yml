@@ -46,6 +46,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: uv sync --project python-workers --locked --dev --python 3.12
       - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8 fonts-dejavu-mono=2.37-8
       - name: Install pinned Trivy
         shell: bash
         run: |

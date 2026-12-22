@@ -1,4 +1,17 @@
 import { defineConfig } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+
+// Test processes only. Never change the app stylesheet or Windows rendering.
+if (process.platform === "linux") {
+  process.env["FONTCONFIG_FILE"] = resolve(__dirname, "tests/e2e/linux-fonts.conf");
+  for (const [family, face] of [
+    ["system-ui", "DejaVu Sans"], ["sans-serif", "DejaVu Sans"], ["monospace", "DejaVu Sans Mono"],
+  ] as const) {
+    const actual = execFileSync("fc-match", ["-f", "%{family}", family], { encoding: "utf8" });
+    if (actual !== face) throw new Error(`Expected ${face} for ${family}; install fonts-dejavu-core and fonts-dejavu-mono.`);
+  }
+}
 
 export default defineConfig({
   testDir: "./tests/e2e",

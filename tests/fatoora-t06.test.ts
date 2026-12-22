@@ -6,7 +6,8 @@ import { sampleBuyer } from "../src/domain/fatoora/invoice";
 import * as database from "../src/server/db";
 import * as onboarding from "../src/server/fatoora/onboarding";
 import { createInvoiceRepository } from "../src/server/fatoora/repository";
-import { randomUUID } from "node:crypto";
+import { generateInvoice } from "../src/server/fatoora/xml";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/invoice/generate/route";
 
@@ -152,6 +153,84 @@ describe.skipIf(!enabled)("T06 disposable PostgreSQL and clearance fixtures", ()
     expect(JSON.stringify(original)).not.toMatch(/private|xml|authorization/i);
   });
 
+  it.each(["head", "missing", "tampered", "link", "unavailable"])(
+    "integrity hold: %s history blocks both pools without changing existing results", async fault => {
+      const db = clients[0];
+      const accepted = randomUUID(), rejectedKey = randomUUID();
+      send.mockImplementationOnce(cleared).mockResolvedValueOnce(rejected()).mockImplementationOnce(cleared);
+      const first = await (await post(accepted)).json();
+      const second = await (await post(rejectedKey)).json();
+      expect(first.status).toBe("CLEARED");
+      expect(second.status).toBe("REJECTED");
+      expect((await post()).status).toBe(200);
+      send.mockClear();
+      // Only the isolated fixture owner can simulate out-of-band corruption.
+      await db.query("ALTER TABLE invoices DISABLE TRIGGER invoice_immutable");
+      try {
+        if (fault === "head") await db.query("UPDATE devices SET previous_hash=$1", [Buffer.alloc(32, 7).toString("base64")]);
+        if (fault === "missing") await db.query("DELETE FROM invoices WHERE icv=3");
+        if (fault === "tampered") await db.query("UPDATE invoices SET original_xml=original_xml || ' ' WHERE icv=2");
+        if (fault === "link") await db.query("UPDATE invoices SET pih=invoice_hash WHERE icv=2");
+        if (fault === "unavailable") await db.query("ALTER TABLE invoices RENAME COLUMN xml_hash TO hidden_hash");
+      } finally { await db.query("ALTER TABLE invoices ENABLE TRIGGER invoice_immutable"); }
+      const snapshot = async () => (await db.query(`SELECT
+        (SELECT jsonb_agg(d ORDER BY id) FROM devices d) AS heads,
+        (SELECT jsonb_agg(i ORDER BY icv) FROM invoices i) AS history`)).rows;
+      const before = await snapshot();
+      const refusal = await post();
+      if (fault === "unavailable") {
+        expect(refusal.status).toBe(503);
+        expect(await refusal.json()).toEqual({ status: "CHAIN_UNAVAILABLE" });
+      } else {
+        expect(refusal.status).toBe(409);
+        expect(await refusal.json()).toEqual({ status: "CHAIN_BROKEN", ok: false,
+          checked: fault === "head" ? 3 : fault === "missing" ? 2 : 1,
+          brokenIcv: fault === "head" || fault === "missing" ? 3 : 2 });
+      }
+      const attempts = await Promise.all(Array.from({ length: 8 }, (_, i) => post(randomUUID(), i % 2 ? 1 : 0)));
+      for (const response of attempts) {
+        if (fault === "unavailable") expect([409, 503]).toContain(response.status);
+        else expect(response.status).toBe(409);
+      }
+      expect(await (await post(accepted, 1)).json()).toEqual(first);
+      expect(await (await post(rejectedKey)).json()).toEqual(second);
+      expect(send).not.toHaveBeenCalled();
+      expect(await snapshot()).toEqual(before);
+    });
+
+  it("refuses a concurrent retired-head change and preserves replay through both admission paths", async () => {
+    const repo = createInvoiceRepository(clients[0]);
+    const key = randomUUID();
+    send.mockResolvedValueOnce(rejected());
+    const original = await (await post(key)).json();
+    expect(original.status).toBe("REJECTED");
+    const other = randomUUID();
+    await repo.createDevice(other);
+    const expected = await repo.getHead(other);
+    vi.stubEnv("FATOORA_DEVICE_ID", other);
+    const writer = await clients[1].connect();
+    try {
+      await writer.query("BEGIN");
+      await writer.query("UPDATE devices SET next_icv=next_icv+1 WHERE id=$1", [device]);
+      expect((await post()).status).toBe(409);
+      await expect(repo.issue(other, randomUUID(), expected, { ...issue, issuedAt: new Date() }))
+        .rejects.toThrow(/busy/);
+      await writer.query("COMMIT");
+    } catch (error) {
+      await writer.query("ROLLBACK");
+      throw error;
+    } finally {
+      writer.release();
+    }
+    expect(await (await post(key, 1)).json()).toEqual(original);
+    expect(await repo.issue(device, key, await repo.getHead(device), { ...issue, issuedAt: new Date() }))
+      .toMatchObject({ replayed: true, uuid: original.uuid, status: "REJECTED" });
+    expect(await (await post()).json()).toMatchObject({ status: "CHAIN_BROKEN", brokenIcv: 2 });
+    expect(await repo.getHead(other)).toEqual(expected);
+    expect(await repo.verifyPublishedChains()).toEqual({ ok: false, checked: 1, brokenIcv: 2 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("allows one outbound request across eight concurrent callers using two pools", async () => {
     const entered = Promise.withResolvers<void>();
     const response = Promise.withResolvers<Response>();
@@ -175,13 +254,23 @@ describe.skipIf(!enabled)("T06 disposable PostgreSQL and clearance fixtures", ()
     await repo.createDevice(historical);
     const seed = await repo.issue(historical, randomUUID(), await repo.getHead(historical),
       { ...issue, issuedAt: new Date(Date.now() - 25 * 3600_000) });
-    await clients[0].query(`
-      INSERT INTO invoices (device_id, icv, uuid, request_key, original_xml, invoice_hash,
-        xml_hash, pih, net, vat, gross, issued_at, status)
-      SELECT device_id, n, gen_random_uuid(), gen_random_uuid(), original_xml, invoice_hash,
-        xml_hash, pih, net, vat, gross,
-        clock_timestamp() - CASE WHEN n=2 AND NOT $2 THEN interval '24 hours' ELSE interval '1 hour' END, 'REJECTED'
-      FROM invoices CROSS JOIN generate_series(2, 101) AS n WHERE uuid=$1`, [seed.uuid, full]);
+    // The quota fixture must also be a valid retired chain, not 100 copies of ICV 1.
+    await repo.recordOutcome(historical, seed.uuid, { status: "REJECTED", codes: [] });
+    let pih = seed.hash;
+    for (let icv = 2; icv <= 101; icv++) {
+      const issuedAt = new Date(Date.now() - (icv === 2 && !full ? 24 : 1) * 3600_000);
+      const invoice = generateInvoice({ ...issue, icv, issuedAt, pih });
+      await clients[0].query(`INSERT INTO invoices (device_id, icv, uuid, request_key, original_xml,
+        invoice_hash, xml_hash, pih, net, vat, gross, issued_at, status)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'REJECTED')`, [
+        historical, icv, invoice.uuid, randomUUID(), invoice.xml, invoice.hash,
+        createHash("sha256").update(invoice.xml).digest("base64"), pih,
+        invoice.net, invoice.vat, invoice.gross, issuedAt,
+      ]);
+      pih = invoice.hash;
+    }
+    await clients[0].query("UPDATE devices SET next_icv=102, previous_hash=$1 WHERE id=$2", [pih, historical]);
+    expect(await repo.verifyChain(historical)).toEqual({ ok: true, checked: 101 });
     if (full) {
       expect((await post()).status).toBe(429);
       expect(send).not.toHaveBeenCalled();

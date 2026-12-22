@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, CircleAlert, FilePlus2, Link2, Plus, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { generate, historyPage, verifyChain, type Chain, type History } from "./api";
+import { generate, historyPage, readChain, verifyChain, type Chain, type History } from "./api";
 import AppSidebar from "./AppSidebar";
 import InvoiceOverview from "./InvoiceOverview";
 import InvoiceRow, { riyadh } from "./InvoiceRow";
@@ -10,13 +10,14 @@ import InvoiceRow, { riyadh } from "./InvoiceRow";
 const uncertain = "Outcome uncertain. Generation paused for review.";
 const unavailable = "Invoice history unavailable. Refresh to check for updates.";
 const marker = "fatoora:unconfirmed";
+const integrityMarker = "fatoora:integrity-hold";
 
 type Operation = "loading" | "refreshing" | "generating" | "verifying";
-type Verification = Chain & { at: number };
+type Verification = Chain & { at: number | null };
 
 function chainText(result: Verification | null) {
   if (!result) return "Check the hashes and links between issued invoices.";
-  const stamp = riyadh(result.at) + " Riyadh";
+  const stamp = result.at === null ? "Previous check" : riyadh(result.at) + " Riyadh";
   if (!result.ok) return "First mismatch at ICV " + result.brokenIcv + " · " + result.checked + " checked · " + stamp;
   if (!result.checked) return "No invoices to verify · " + stamp;
   return result.checked + (result.checked === 1 ? " invoice checked" : " invoices checked") + " · " + stamp;
@@ -27,6 +28,7 @@ export default function Dashboard() {
   const [pages, setPages] = useState([""]);
   const [busy, setBusy] = useState<Operation | null>("loading");
   const [chain, setChain] = useState<Verification | null>(null);
+  const [unchecked, setUnchecked] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [hold, setHold] = useState("");
@@ -41,6 +43,15 @@ export default function Dashboard() {
     // Defer the initial read so Strict Mode's discarded mount never dispatches it.
     void Promise.resolve().then(async () => {
       if (!active) return;
+      // Restore only a refusal, never a cached permission to generate.
+      try {
+        const saved = sessionStorage.getItem(integrityMarker);
+        if (saved) {
+          const report = readChain(JSON.parse(saved));
+          if (!report.ok) setChain({ ...report, at: null });
+          else setUnchecked(true);
+        }
+      } catch { setUnchecked(true); }
       try {
         const data = await historyPage();
         if (active) {
@@ -58,24 +69,37 @@ export default function Dashboard() {
   }, []);
 
   const broken = chain?.ok === false;
+  const paused = broken || unchecked;
   const problem = [error, unconfirmed ? "Service unavailable. Check history before starting a new request. Do not resubmit." : "", hold]
     .filter(Boolean).join(" ");
   useEffect(() => {
-    if (!busy && (problem || broken)) (problem ? summary : chainPanel).current?.focus();
-  }, [busy, problem, broken]);
+    if (!busy && (problem || paused)) (problem ? summary : chainPanel).current?.focus();
+  }, [busy, problem, paused]);
+
+  function recordCheck(result: Chain | null) {
+    setUnchecked(!result);
+    if (result) setChain({ ...result, at: Date.now() });
+    try {
+      if (result?.ok) sessionStorage.removeItem(integrityMarker);
+      else if (result || !broken) sessionStorage.setItem(integrityMarker, JSON.stringify(result));
+    } catch {
+      // A storage policy must not clear a refusal or break read-only controls.
+      setUnchecked(true);
+    }
+  }
 
   async function run(operation: Operation, action: () => Promise<void>) {
-    if (busy || locked.current) return;
+    if (busy || locked.current || (operation === "generating" && paused)) return;
     locked.current = true;
     setBusy(operation);
     setNotice("");
     setError("");
-    setChain(null);
+    if (!broken) setChain(null);
     try {
       await action();
     } catch {
-      setError(previous => [previous, operation === "verifying"
-        ? "Chain verification unavailable. Check again later." : unavailable].filter(Boolean).join(" "));
+      if (operation === "verifying") recordCheck(null);
+      else setError(previous => [previous, unavailable].filter(Boolean).join(" "));
     } finally {
       locked.current = false;
       setBusy(null);
@@ -113,6 +137,10 @@ export default function Dashboard() {
       await read([""]);
       return;
     }
+    if (typeof result === "object" && "integrity" in result) {
+      recordCheck(result.integrity);
+      return;
+    }
     if (result === "disabled") {
       setError("Generation unavailable on this server. You can still inspect invoice history.");
       return;
@@ -135,11 +163,11 @@ export default function Dashboard() {
     await read([""]);
   }
 
-  const ChainIcon = broken ? Unlink : chain?.checked ? ShieldCheck : Link2;
+  const ChainIcon = paused ? Unlink : chain?.checked ? ShieldCheck : Link2;
   const next = history?.nextCursor;
   const pending = busy !== null;
   return <AppSidebar action={
-        <button className="primary" disabled={pending || !history || !!hold || unconfirmed}
+        <button className="primary" disabled={pending || !history || !!hold || unconfirmed || paused}
           onClick={() => void run("generating", issue)}>
           <Plus size={20} />{busy === "generating" ? "Generating invoice…" : "Generate sample invoice"}
         </button>
@@ -147,13 +175,14 @@ export default function Dashboard() {
       <div className="sr-only" role="status">{busy ? busy + "…" : notice}</div>
       <div>
         {problem && <p ref={summary} tabIndex={-1} className="problem" role="alert"><CircleAlert size={18} />{problem}</p>}
-        <div id="integrity" ref={chainPanel} tabIndex={-1} className={"chain split " + (broken ? "negative" : chain?.checked ? "positive" : "neutral")}>
+        <div id="integrity" ref={chainPanel} tabIndex={-1} className={"chain split " + (paused ? "negative" : chain?.checked ? "positive" : "neutral")}>
           <div className="chain-info" aria-live="polite"><ChainIcon size={23} />
-            <div><h2>{broken ? "Chain integrity failed" : chain?.checked ? "Chain verified" : "Chain integrity"}</h2>
-              <p>{busy === "verifying" ? "Checking stored invoices…" : chainText(chain)}</p></div>
+            <div><h2>{unchecked ? "Chain verification unavailable" : broken ? "Chain integrity failed" : chain?.checked ? "Chain verified" : "Chain integrity"}</h2>
+              {(!unchecked || broken) && <p>{busy === "verifying" ? "Checking stored invoices…" : chainText(chain)}</p>}
+              {paused && <p>Generation paused. Contact the operator, then verify again.</p>}</div>
           </div>
           <button disabled={pending} onClick={() => void run("verifying", async () => {
-            setChain({ ...await verifyChain(), at: Date.now() });
+            recordCheck(await verifyChain());
           })}><ShieldCheck size={17} />{busy === "verifying" ? "Verifying…" : "Verify chain"}</button>
         </div>
       </div>

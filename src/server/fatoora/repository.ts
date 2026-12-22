@@ -8,7 +8,7 @@ import { generateInvoice, invoiceHash } from "./xml";
 type Head = { nextIcv: number; previousHash: string; activeUuid: string | null };
 export type InvoiceStatus = "PENDING" | "UNKNOWN" | "REJECTED" | "CLEARED";
 type InvoiceRow = {
-  icv: string; uuid: string; original_xml: string; invoice_hash: string; xml_hash: string;
+  icv: string; uuid: string; original_xml: string; invoice_hash: string;
   pih: string; net: string; vat: string; gross: string;
   status: InvoiceStatus;
 };
@@ -25,8 +25,24 @@ type HistoryRow = Pick<InvoiceRow, "icv" | "uuid" | "invoice_hash" | "pih" | "va
 
 export class InvoiceConflict extends Error {}
 export class InvoiceQuotaExceeded extends Error {}
+export class ChainIntegrityError extends Error {
+  readonly report: ChainReport | null;
 
-const columns = "icv, uuid, original_xml, invoice_hash, xml_hash, pih, net, vat, gross, status";
+  constructor(report: ChainReport | null) {
+    super("Chain integrity could not be established");
+    this.report = report;
+  }
+}
+
+async function tryLockAdmission(client: PoolClient) {
+  const { rows: [lock] } = await client.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_xact_lock(46006, 1) AS locked");
+  return lock?.locked === true;
+}
+
+// Replay needs the original result, not the verification-only checksum.
+const columns = "icv, uuid, original_xml, invoice_hash, pih, net, vat, gross, status";
+type ChainRow = Pick<InvoiceRow, "icv" | "pih" | "original_xml" | "invoice_hash"> & { xml_hash: string };
 const rawHash = (xml: string) => createHash("sha256").update(xml, "utf8").digest("base64");
 
 function issued(row: InvoiceRow, replayed: boolean) {
@@ -72,6 +88,13 @@ export function createInvoiceRepository(pool = getPool()) {
   }
 
   async function insert(client: PoolClient, device: string, key: string, current: Head, input: Omit<InvoiceInput, "icv" | "pih">) {
+    // Both entry points hold the admission lock and the current device row.
+    // Check the same history as the public verifier before allocating anything.
+    const report = await verifyPublished(client, true).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "55P03") throw error;
+      throw new ChainIntegrityError(null);
+    });
+    if (!report.ok) throw new ChainIntegrityError(report);
     const invoice = generateInvoice({ ...input, icv: current.nextIcv, pih: current.previousHash });
     const { rows: [row] } = await client.query<InvoiceRow>(`
       INSERT INTO invoices (device_id, icv, uuid, request_key, original_xml, invoice_hash, xml_hash,
@@ -125,10 +148,12 @@ export function createInvoiceRepository(pool = getPool()) {
     getHead: (device: string) => head(device),
     async issue(device: string, key: string, expected: Head, input: Omit<InvoiceInput, "icv" | "pih">) {
       return transaction(async client => {
-        const current = await head(device, client);
+        const locked = await tryLockAdmission(client);
         const { rows: [existing] } = await client.query<InvoiceRow>(
           `SELECT ${columns} FROM invoices WHERE device_id = $1 AND request_key = $2`, [device, key]);
         if (existing) return issued(existing, true);
+        if (!locked) throw new InvoiceConflict("Invoice admission is busy");
+        const current = await head(device, client);
         if (current.activeUuid) throw new Error("Invoice device requires reconciliation");
         if (expected.nextIcv !== current.nextIcv || expected.previousHash !== current.previousHash ||
             expected.activeUuid !== current.activeUuid) throw new Error("Invoice device head changed");
@@ -138,12 +163,11 @@ export function createInvoiceRepository(pool = getPool()) {
     replay,
     async reserve(device: string, key: string, input: Omit<InvoiceInput, "icv" | "pih" | "issuedAt">) {
       const result = await transaction(async client => {
-        // Serialize global quota admission, even across different device IDs/processes.
-        const { rows: [lock] } = await client.query<{ locked: boolean }>(
-          "SELECT pg_try_advisory_xact_lock(46006, 1) AS locked");
+        // Recheck replay under the lock: another issuer may have just committed.
+        const locked = await tryLockAdmission(client);
         const existing = await replay(key, client);
         if (existing) return existing;
-        if (!lock?.locked) throw new InvoiceConflict("Invoice admission is busy");
+        if (!locked) throw new InvoiceConflict("Invoice admission is busy");
         const { rows: [active] } = await client.query<{ active_uuid: string }>(
           "SELECT active_uuid FROM devices WHERE id = $1 AND active_uuid IS NOT NULL", [device]);
         if (active) {
@@ -195,19 +219,7 @@ export function createInvoiceRepository(pool = getPool()) {
       };
     },
     async verifyPublishedChains(): Promise<ChainReport> {
-      return transaction(async client => {
-        // The public demo normally has one device. Include retired chains so a
-        // configuration change cannot silently drop issued invoices from verification.
-        const { rows } = await client.query<ChainHead>(
-          "SELECT id, next_icv, previous_hash FROM devices ORDER BY id");
-        let checked = 0;
-        for (const current of rows) {
-          const report = await verifyDevice(client, current);
-          checked += report.checked;
-          if (!report.ok) return { ...report, checked };
-        }
-        return { ok: true, checked, brokenIcv: null };
-      }, true);
+      return transaction(client => verifyPublished(client, false), true);
     },
     async verifyChain(device: string): Promise<Verification> {
       return transaction(async client => {
@@ -221,12 +233,26 @@ export function createInvoiceRepository(pool = getPool()) {
   };
 }
 
+async function verifyPublished(client: PoolClient, admission: boolean): Promise<ChainReport> {
+  // Include retired devices. GET uses a read-only snapshot; admission holds all
+  // heads through commit, so another writer cannot change a verified link.
+  const { rows } = await client.query<ChainHead>(
+    "SELECT id, next_icv, previous_hash FROM devices ORDER BY id" + (admission ? " FOR UPDATE NOWAIT" : ""));
+  let checked = 0;
+  for (const current of rows) {
+    const report = await verifyDevice(client, current);
+    checked += report.checked;
+    if (!report.ok) return { ...report, checked };
+  }
+  return { ok: true, checked, brokenIcv: null };
+}
+
 async function verifyDevice(client: PoolClient, current: ChainHead): Promise<ChainReport> {
   const limit = Number(current.next_icv);
   let next = 1;
   let previous = initialPih;
   for (;;) {
-    const { rows } = await client.query<Pick<InvoiceRow, "icv" | "pih" | "original_xml" | "xml_hash" | "invoice_hash">>(`
+    const { rows } = await client.query<ChainRow>(`
       SELECT icv, pih, original_xml, xml_hash, invoice_hash FROM invoices
       WHERE device_id = $1 AND icv >= $2 ORDER BY icv LIMIT 20`, [current.id, next]);
     for (const row of rows) {
@@ -245,7 +271,7 @@ async function verifyDevice(client: PoolClient, current: ChainHead): Promise<Cha
   return { ok: true, checked: next - 1, brokenIcv: null };
 }
 
-function hashesMatch(row: Pick<InvoiceRow, "original_xml" | "xml_hash" | "invoice_hash">) {
+function hashesMatch(row: ChainRow) {
   try {
     return rawHash(row.original_xml) === row.xml_hash && invoiceHash(row.original_xml) === row.invoice_hash;
   } catch { return false; }

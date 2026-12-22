@@ -1,6 +1,13 @@
 name: Visual baseline candidates (manual review only)
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Synthetic candidates to review
+        type: choice
+        options: [dashboard, fixture]
+        default: dashboard
+        required: true
 
 permissions:
   contents: read
@@ -11,6 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      FATOORA_OFFLINE: "1"
       DATABASE_URL: postgresql://app:app@127.0.0.1:5432/app
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -22,11 +30,18 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
-      - name: Generate synthetic fixture candidates only; not a verification gate
-        run: npx playwright test tests/e2e/design-max.visual.spec.ts --update-snapshots=all
+      - run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-8 fonts-dejavu-mono=2.37-8
+      - name: Capture outside the baseline tree and compare again without updates
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          spec=tests/e2e/fatoora-t08.spec.ts
+          if [ "$SUITE" = fixture ]; then spec=tests/e2e/design-max.visual.spec.ts; fi
+          npx playwright test --config playwright.candidates.config.ts "$spec" --update-snapshots=missing
+          npx playwright test --config playwright.candidates.config.ts "$spec"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: fixture-linux-baseline-candidates
-          path: tests/e2e/design-max.visual.spec.ts-snapshots/fixture-*-linux.png
+          name: ${{ inputs.suite }}-linux-baseline-candidates
+          path: playwright-report/linux-candidates/**/*.png
           if-no-files-found: error
           retention-days: 7

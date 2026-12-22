@@ -1,4 +1,4 @@
-import { InvoiceConflict, InvoiceQuotaExceeded } from "../../../../server/fatoora/repository";
+import { ChainIntegrityError, InvoiceConflict, InvoiceQuotaExceeded } from "../../../../server/fatoora/repository";
 import { generateSandboxInvoice, isRandomUuid } from "../../../../server/fatoora/service";
 
 export const runtime = "nodejs";
@@ -41,6 +41,10 @@ export async function POST(request: Request) {
   try {
     return json(await generateSandboxInvoice(key, request.signal), 200);
   } catch (error) {
+    if (error instanceof ChainIntegrityError) {
+      return error.report ? json({ status: "CHAIN_BROKEN", ...error.report }, 409)
+        : json({ status: "CHAIN_UNAVAILABLE" }, 503);
+    }
     if (error instanceof InvoiceConflict) return json({ status: "CONFLICT" }, 409);
     if (error instanceof InvoiceQuotaExceeded) return json({ status: "QUOTA_EXHAUSTED" }, 429);
     return json({ status: "UNAVAILABLE" }, 503);
