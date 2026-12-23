@@ -18,8 +18,13 @@ export function createSandboxRequest(
   return pinnedRequest(source, target);
 }
 
+export function generationAllowed(source: Parameters<typeof parseSandboxEnv>[0]) {
+  const { offline, generationEnabled, hasUnverifiedCredentials } = parseSandboxEnv(source);
+  return generationEnabled && !offline && !hasUnverifiedCredentials && source["NODE_TLS_REJECT_UNAUTHORIZED"] !== "0";
+}
+
 export function createGenerationRequest(source: Parameters<typeof parseSandboxEnv>[0]) {
-  if (source["FATOORA_ENABLE_GENERATION"] !== "1") throw new Error("Sandbox generation disabled.");
+  if (!generationAllowed(source)) throw new Error("Sandbox generation disabled.");
   return pinnedRequest(source, clearanceEndpoint);
 }
 

@@ -2,7 +2,7 @@
 
 import { ChevronLeft, ChevronRight, CircleAlert, FilePlus2, Link2, Plus, RefreshCw, ShieldCheck, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { generate, historyPage, readChain, verifyChain, type Chain, type History } from "./api";
+import { Throttled, generate, historyPage, readChain, verifyChain, type Chain, type History } from "./api";
 import AppSidebar from "./AppSidebar";
 import InvoiceOverview from "./InvoiceOverview";
 import InvoiceRow, { riyadh } from "./InvoiceRow";
@@ -23,7 +23,7 @@ function chainText(result: Verification | null) {
   return result.checked + (result.checked === 1 ? " invoice checked" : " invoices checked") + " · " + stamp;
 }
 
-export default function Dashboard() {
+export default function Dashboard({ generationEnabled }: { generationEnabled: boolean }) {
   const [history, setHistory] = useState<History>();
   const [pages, setPages] = useState([""]);
   const [busy, setBusy] = useState<Operation | null>("loading");
@@ -59,8 +59,8 @@ export default function Dashboard() {
           setHold(issuanceHold(data));
           if (sessionStorage.getItem(marker)) setUnconfirmed(true);
         }
-      } catch {
-        if (active) setError(unavailable);
+      } catch (failure) {
+        if (active) setError(failure instanceof Throttled ? failure.message : unavailable);
       } finally {
         if (active) setBusy(null);
       }
@@ -89,7 +89,7 @@ export default function Dashboard() {
   }
 
   async function run(operation: Operation, action: () => Promise<void>) {
-    if (busy || locked.current || (operation === "generating" && paused)) return;
+    if (busy || locked.current || (operation === "generating" && (!generationEnabled || paused))) return;
     locked.current = true;
     setBusy(operation);
     setNotice("");
@@ -97,9 +97,10 @@ export default function Dashboard() {
     if (!broken) setChain(null);
     try {
       await action();
-    } catch {
+    } catch (failure) {
       if (operation === "verifying") recordCheck(null);
-      else setError(previous => [previous, unavailable].filter(Boolean).join(" "));
+      if (failure instanceof Throttled) setError(failure.message);
+      else if (operation !== "verifying") setError(previous => [previous, unavailable].filter(Boolean).join(" "));
     } finally {
       locked.current = false;
       setBusy(null);
@@ -137,6 +138,10 @@ export default function Dashboard() {
       await read([""]);
       return;
     }
+    if (result instanceof Throttled) {
+      setError(result.message);
+      return;
+    }
     if (typeof result === "object" && "integrity" in result) {
       recordCheck(result.integrity);
       return;
@@ -166,8 +171,8 @@ export default function Dashboard() {
   const ChainIcon = paused ? Unlink : chain?.checked ? ShieldCheck : Link2;
   const next = history?.nextCursor;
   const pending = busy !== null;
-  return <AppSidebar action={
-        <button className="primary" disabled={pending || !history || !!hold || unconfirmed || paused}
+  return <AppSidebar readOnly={!generationEnabled} action={
+        <button className="primary" disabled={!generationEnabled || pending || !history || !!hold || unconfirmed || paused}
           onClick={() => void run("generating", issue)}>
           <Plus size={20} />{busy === "generating" ? "Generating invoice…" : "Generate sample invoice"}
         </button>
@@ -210,8 +215,9 @@ export default function Dashboard() {
             </div>
           </> : <div className="empty">
             <FilePlus2 size={32} strokeWidth={1.5} />
-            <h3>{history ? "Generate your first sample" : pending ? "Loading invoices…" : "History unavailable"}</h3>
-            <p>{history ? "Open an invoice to inspect its clearance, hashes and QR." :
+            <h3>{history ? (generationEnabled ? "Generate your first sample" : "No sample invoices yet") : pending ? "Loading invoices…" : "History unavailable"}</h3>
+            <p>{history ? (generationEnabled ? "Open an invoice to inspect its clearance, hashes and QR." :
+              "Refresh to check for new invoices from the sandbox operator.") :
               pending ? "Reading shared sandbox history." : "Use Refresh to load invoices again."}</p>
           </div>}
         </div>

@@ -236,6 +236,8 @@ input {
   & .sandbox-note p { font-size: 13px; font-weight: 400; }
   & .intro, & .intro .disclosure, &.collapsed .sidebar, & header .mobile-trigger, & header .brand { display: none; }
   & .workspace { padding-top: 20px; }
+  & .demo-mode { margin-bottom: 16px; font-size: 14px; line-height: 1.55; }
+  & .demo-mode strong { display: inline-block; margin-right: 6px; }
   & .section-name { font-size: 18px; letter-spacing: -.025em; }
   & .test-data { font-size: 13px; font-weight: 400; color: var(--color-muted); }
   &.collapsed .intro { display: flex; margin-top: 0; }

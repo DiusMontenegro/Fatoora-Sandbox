@@ -88,6 +88,7 @@ test("ten durable issuances through the dashboard and handlers, simulated sandbo
     }
     await page.goto("/");
     await expect(page.getByText("Generate your first sample")).toBeVisible();
+    await expect(page.getByText("Read-only demo")).toHaveCount(0);
     await prepareCapture();
     await button("How it works").click();
     await button("Close guide").click();

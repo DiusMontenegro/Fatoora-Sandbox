@@ -77,8 +77,8 @@ initial and success states at the three standard viewport widths (six images).
 Client UI tickets add their own screenshot assertions for approved critical states.
 A 0.1% pixel-difference limit is the initial tolerance, not a design score.
 
-References are platform-specific. This project already has six approved fixture
-images and 15 approved dashboard images per platform. Do not regenerate them.
+References are platform-specific. Each platform has six approved fixture images,
+15 interactive dashboard images and six read-only dashboard images. Do not regenerate them.
 For an intentional future change, review before/after images and obtain explicit
 approval; otherwise fix the regression.
 
@@ -89,8 +89,13 @@ security, or project acceptance.
 ## 7. Linux visual tests
 
 Use Ubuntu 24.04 x86-64, Node 22.18+ within 22.x and a fresh checkout without
-live configuration. Stop other Next dev servers. Playwright starts its own
-server at 127.0.0.1:10010. From the repository root:
+live configuration. Stop other Next dev servers. Playwright starts two loopback previews:
+10010 for the fixture and interactive dashboard (a fresh copy of the page
+source without API routes or environment files), 10011 for the real
+read-only page. T08 intercepts synthetic API traffic; T09 uses private IPC
+to exercise real handlers and a disposable database. T10 asserts the
+server-rendered read-only policy with synthetic responses. Neither preview
+needs live credentials. From the repository root:
 
 ```sh
 npm ci --no-audit --no-fund

@@ -12,7 +12,9 @@ function Brand() {
 }
 
 // Dashboard 01's inset shell, with native navigation and a modal mobile drawer.
-export default function AppSidebar({ children, action }: { children: ReactNode; action: ReactNode }) {
+export default function AppSidebar({ children, action, readOnly }: {
+  children: ReactNode; action: ReactNode; readOnly: boolean;
+}) {
   const guide = useRef<HTMLDialogElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -60,6 +62,8 @@ export default function AppSidebar({ children, action }: { children: ReactNode; 
         <span className="disclosure">Sandbox · Synthetic invoices</span>
       </header>
       <div className="wrap workspace">
+        {readOnly && <p className="demo-mode"><strong>Read-only demo</strong>{" "}
+          Explore invoices and verify the chain. Sample generation is disabled.</p>}
         <div className="intro split">
           <div><h1>Invoice dashboard</h1><span className="disclosure">Sandbox · Synthetic invoices</span>
             <p>Test data only. No legal or tax effect.</p></div>
@@ -73,7 +77,8 @@ export default function AppSidebar({ children, action }: { children: ReactNode; 
         <button aria-label="Close guide" onClick={() => guide.current?.close()}><X /></button>
       </div>
       <ol>
-        <li>Generate a synthetic Saudi B2B invoice for sandbox clearance. Wait for its result before generating another.</li>
+        <li>{readOnly ? "This demo shows synthetic Saudi B2B invoices. Only the operator can enable generation." :
+          "Generate a synthetic Saudi B2B invoice for sandbox clearance. Wait for its result before generating another."}</li>
         <li>Open a row to review VAT, validation and the stamped QR. Choose Inspect QR to scan it or read its fields.</li>
         <li>Compare the previous hash with the preceding invoice’s hash. The invoice counter (ICV) advances even on rejection.</li>
         <li>Verify chain checks the stored documents and links, not clearance or signature validity.</li>

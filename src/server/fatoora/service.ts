@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { sampleBuyer } from "../../domain/fatoora/invoice";
 import { prepareClearance } from "./clearance";
+import { generationAllowed } from "./config";
 import { createInvoiceRepository, type InvoiceStatus } from "./repository";
 
 const sample = { buyer: sampleBuyer, item: "Sandbox equipment", quantity: 3, unitPrice: "2500.00" };
@@ -15,6 +16,8 @@ function publicInvoice({ uuid, icv, status }: { uuid: string; icv: number; statu
 }
 
 export async function generateSandboxInvoice(key: string, signal: AbortSignal) {
+  // Replay can expire a stale PENDING record. Even a known key is not a read.
+  if (!generationAllowed(process.env)) throw new Error("Sandbox generation disabled.");
   const repo = createInvoiceRepository();
   const existing = await repo.replay(key);
   if (existing) return publicInvoice(existing);

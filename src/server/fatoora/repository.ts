@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { initialPih, type InvoiceInput } from "../../domain/fatoora/invoice";
 import { getPool } from "../db";
+import { readSnapshot, type Reader } from "../bounded-read";
 import { verifyInvoiceQr } from "./qr";
 import { generateInvoice, invoiceHash } from "./xml";
 
@@ -53,11 +54,11 @@ function issued(row: InvoiceRow, replayed: boolean) {
 }
 
 export function createInvoiceRepository(pool = getPool()) {
-  async function transaction<T>(work: (client: PoolClient) => Promise<T>, readOnly = false): Promise<T> {
+  async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     let discard = false;
     try {
-      await client.query(readOnly ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN");
+      await client.query("BEGIN");
       await client.query("SET LOCAL statement_timeout = '1500ms'");
       const value = await work(client);
       await client.query("COMMIT");
@@ -194,7 +195,7 @@ export function createInvoiceRepository(pool = getPool()) {
     // Operator only: call with verified evidence; never from HTTP or a retry path.
     reconcileOutcome: (device: string, uuid: string, outcome: DefinitiveOutcome) => transition(device, uuid, outcome, "UNKNOWN"),
     async listInvoices(limit: number, cursor: string | null) {
-      const rows = await transaction(async client => {
+      const rows = await readSnapshot(pool, async client => {
         if (cursor) {
           const anchor = await client.query("SELECT 1 FROM invoices WHERE uuid = $1", [cursor]);
           if (!anchor.rowCount) return null;
@@ -205,7 +206,7 @@ export function createInvoiceRepository(pool = getPool()) {
           WHERE $2::uuid IS NULL OR (issued_at, uuid) < (SELECT issued_at, uuid FROM invoices WHERE uuid = $2)
           ORDER BY issued_at DESC, uuid DESC LIMIT $1`, [limit + 1, cursor]);
         return page.rows;
-      }, true);
+      });
       if (!rows) return null;
       const page = rows.slice(0, limit);
       return {
@@ -219,21 +220,21 @@ export function createInvoiceRepository(pool = getPool()) {
       };
     },
     async verifyPublishedChains(): Promise<ChainReport> {
-      return transaction(client => verifyPublished(client, false), true);
+      return readSnapshot(pool, client => verifyPublished(client, false));
     },
     async verifyChain(device: string): Promise<Verification> {
-      return transaction(async client => {
+      return readSnapshot(pool, async client => {
         const { rows: [current] } = await client.query<ChainHead>(
           "SELECT id, next_icv, previous_hash FROM devices WHERE id = $1", [device]);
         if (!current) throw new Error("Invoice device not found");
         const { checked, brokenIcv } = await verifyDevice(client, current);
         return brokenIcv === null ? { ok: true, checked } : { ok: false, brokenIcv };
-      }, true);
+      });
     },
   };
 }
 
-async function verifyPublished(client: PoolClient, admission: boolean): Promise<ChainReport> {
+async function verifyPublished(client: Reader, admission: boolean): Promise<ChainReport> {
   // Include retired devices. GET uses a read-only snapshot; admission holds all
   // heads through commit, so another writer cannot change a verified link.
   const { rows } = await client.query<ChainHead>(
@@ -247,7 +248,7 @@ async function verifyPublished(client: PoolClient, admission: boolean): Promise<
   return { ok: true, checked, brokenIcv: null };
 }
 
-async function verifyDevice(client: PoolClient, current: ChainHead): Promise<ChainReport> {
+async function verifyDevice(client: Reader, current: ChainHead): Promise<ChainReport> {
   const limit = Number(current.next_icv);
   let next = 1;
   let previous = initialPih;

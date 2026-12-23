@@ -2,6 +2,8 @@ services:
   - type: web
     name: fatoora-sandbox
     runtime: image
+    plan: free
+    region: ohio
     image:
       # Fill in the verified registry reference on the deployment branch before manual sync.
       url: "registry.invalid/replace-with-approved-image@sha256:0000000000000000000000000000000000000000000000000000000000000000"

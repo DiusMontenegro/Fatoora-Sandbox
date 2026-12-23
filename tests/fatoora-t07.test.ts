@@ -4,13 +4,15 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { afterAll, beforeAll, expect, it, describe, vi } from "vitest";
 import { GET as history } from "../src/app/api/invoices/route";
-import { GET as chain } from "../src/app/api/chain/verify/route";
+import { GET as scanChain } from "../src/app/api/chain/verify/route";
 import { initialPih, sampleBuyer } from "../src/domain/fatoora/invoice";
+import { boundedRead } from "../src/server/bounded-read";
 import * as database from "../src/server/db";
 import { verifyInvoiceQr } from "../src/server/fatoora/qr";
 import { createInvoiceRepository } from "../src/server/fatoora/repository";
 import { generateInvoice } from "../src/server/fatoora/xml";
 
+const chain = () => scanChain(new Request("https://demo.example.test/api/chain/verify"));
 const issuedAt = new Date("2025-03-06T22:01:02Z");
 const input = { issuedAt, buyer: sampleBuyer, item: "Synthetic item", quantity: 3, unitPrice: "2500.00" };
 const invoice = generateInvoice({ ...input, icv: 1, pih: initialPih });
@@ -120,6 +122,16 @@ describe.skipIf(process.env["FATOORA_TEST_POSTGRES"] !== "1")("T07 disposable Po
   let admin: Pool | undefined;
   let readOnly: Pool | undefined;
   let started = false;
+
+  it("discards an overdue real query and recovers on a clean connection", async () => {
+    if (!readOnly) throw new Error("Missing isolated pool");
+    await expect(boundedRead(readOnly, db => db.query("SELECT pg_sleep(8)"))).rejects.toThrow("deadline");
+    expect(readOnly.waitingCount).toBe(0);
+    expect(readOnly.totalCount).toBe(0);
+    const result = await boundedRead(readOnly, db => db.query("SELECT 1"));
+    expect(result.rowCount).toBe(1);
+    expect(readOnly.idleCount).toBe(1);
+  }, 15000);
 
   beforeAll(async () => {
     docker("run", "-d", "--name", container, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=app",

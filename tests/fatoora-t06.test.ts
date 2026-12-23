@@ -108,6 +108,8 @@ describe.skipIf(!enabled)("T06 disposable PostgreSQL and clearance fixtures", ()
   }, 150_000);
 
   beforeEach(async () => {
+    // Each disposable schema models a separate service, including its request window.
+    vi.stubGlobal("fatooraAdmission", undefined);
     const schema = "test_" + randomUUID().replaceAll("-", "");
     await admin.query("CREATE SCHEMA " + schema);
     options = "-c search_path=" + schema;
@@ -126,6 +128,7 @@ describe.skipIf(!enabled)("T06 disposable PostgreSQL and clearance fixtures", ()
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     await Promise.all(clients?.map(pool => pool.end()) ?? []);
   });
 
@@ -313,6 +316,24 @@ describe.skipIf(!enabled)("T06 disposable PostgreSQL and clearance fixtures", ()
     expect((await clients[0].query("SELECT 1 FROM invoices")).rowCount).toBe(0);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it.each([["1", "1"], ["0", "0"], ["0", undefined]])(
+    "refuses known stale keys before pool access (offline=%s enabled=%s)", async (offline, enabled) => {
+      const repo = createInvoiceRepository(clients[1]);
+      await repo.createDevice(device);
+      const key = randomUUID();
+      await repo.issue(device, key, await repo.getHead(device), { ...issue, issuedAt: new Date(Date.now() - 61_000) });
+      const before = await repo.getHead(device);
+      vi.stubEnv("FATOORA_OFFLINE", offline);
+      vi.stubEnv("FATOORA_ENABLE_GENERATION", enabled);
+      const responses = await Promise.all([post(key), post(key, 1), post()]);
+      expect((await clients[0].query("SELECT status FROM invoices")).rows).toEqual([{ status: "PENDING" }]);
+      expect(await repo.getHead(device)).toEqual(before);
+      expect(responses.map(response => response.status)).toEqual([503, 503, 503]);
+      expect(database.getPool).not.toHaveBeenCalled();
+      expect(onboarding.sandboxAuthorization).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    });
 
   it("blocks stale pending requests and ignores late outcomes even after reconciliation", async () => {
     const repo = createInvoiceRepository(clients[1]);

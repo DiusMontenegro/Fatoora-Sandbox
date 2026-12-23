@@ -30,10 +30,16 @@ export default defineConfig({
     colorScheme: "light",
     deviceScaleFactor: 1,
   },
-  webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 10010",
+  webServer: [{
+    command: "node tests/e2e/interactive-preview.mjs",
     url: "http://127.0.0.1:10010/design-max-fixture",
     reuseExistingServer: false,
     timeout: 120000,
-  },
+  }, {
+    command: "npm run dev -- --hostname 127.0.0.1 --port 10011",
+    env: { FATOORA_OFFLINE: "1", FATOORA_ENABLE_GENERATION: "0" },
+    url: "http://127.0.0.1:10011/",
+    reuseExistingServer: false,
+    timeout: 120000,
+  }],
 });

@@ -1,5 +1,7 @@
 import { ChainIntegrityError, InvoiceConflict, InvoiceQuotaExceeded } from "../../../../server/fatoora/repository";
 import { generateSandboxInvoice, isRandomUuid } from "../../../../server/fatoora/service";
+import { admit } from "../../../../server/fatoora/admission";
+import { generationAllowed } from "../../../../server/fatoora/config";
 
 export const runtime = "nodejs";
 
@@ -35,9 +37,14 @@ async function emptyBody(request: Request) {
 }
 
 export async function POST(request: Request) {
+  return admit("ordinary", request, () => issue(request));
+}
+
+async function issue(request: Request) {
   if (!sameOrigin(request)) return json({ status: "FORBIDDEN" }, 403);
   const key = request.headers.get("idempotency-key");
   if (!isRandomUuid(key) || !await emptyBody(request)) return json({ status: "INVALID_REQUEST" }, 400);
+  if (!generationAllowed(process.env)) return json({ status: "UNAVAILABLE" }, 503);
   try {
     return json(await generateSandboxInvoice(key, request.signal), 200);
   } catch (error) {

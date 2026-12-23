@@ -35,6 +35,19 @@ describe("GET /api/health", () => {
     expect(checkDatabase).toHaveBeenCalledTimes(2);
   });
 
+  it("coalesces a failed checkout and starts a new probe after recovery", async () => {
+    const wake = Promise.withResolvers<void>();
+    vi.mocked(checkDatabase).mockReturnValueOnce(wake.promise);
+    const requests = Array.from({ length: 20 }, () => GET());
+    wake.reject(new Error("private upstream details"));
+    const results = await Promise.all(requests);
+    expect(results.every(response => response.status === 503)).toBe(true);
+    expect(checkWorker).toHaveBeenCalledOnce();
+    expect(checkDatabase).toHaveBeenCalledOnce();
+    expect((await GET()).status).toBe(200);
+    expect(checkDatabase).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["python", "database"] as const)("returns 503 without exposing %s errors", async (component) => {
     vi.mocked(component === "python" ? checkWorker : checkDatabase).mockRejectedValue(
       new Error("sensitive connection details"),

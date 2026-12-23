@@ -91,7 +91,7 @@ try { node scripts/fatoora-migrate.mjs --local } finally { Remove-Item Env:DATAB
 npm run dev:local
 ```
 
-Open [the dashboard](http://127.0.0.1:10000/). Check [health](http://127.0.0.1:10000/api/health), [history](http://127.0.0.1:10000/api/invoices) and [chain](http://127.0.0.1:10000/api/chain/verify): all should return 200. A fresh database has no invoices. **Generation is offline** even if a local environment file enables it. The button may still be visible; use the walkthrough or the isolated test below for issuance. Stop Next with Ctrl+C before running gates (one dev lock, test port 10010). Stop the database with `docker compose --env-file docker-local.example stop db`; keep the volume.
+Open [the dashboard](http://127.0.0.1:10000/). Check [health](http://127.0.0.1:10000/api/health), [history](http://127.0.0.1:10000/api/invoices) and [chain](http://127.0.0.1:10000/api/chain/verify): all should return 200. A fresh database has no invoices. **Generation is offline** even if a local environment file enables it. The dashboard labels the demo read-only and disables generation. Use the walkthrough or the isolated test below for issuance. Stop Next with Ctrl+C before running gates (test ports 10010 and 10011). Stop the database with `docker compose --env-file docker-local.example stop db`; keep the volume.
 
 ### Avoid the localhost mismatch
 
@@ -112,6 +112,7 @@ For deliberate integration only, create a regular ignored `.env` from [.env.exam
 | `DATABASE_URL_UNPOOLED` | Direct connection for the same development branch/database. Operator tooling only, not Render runtime. |
 | `PORT` | 10000 default. Local wrapper fixes it; container binds 0.0.0.0 on the supplied port. |
 | `FATOORA_OFFLINE`, `FATOORA_ENABLE_GENERATION` | Set 1 and 0 respectively for review. Offline takes precedence. Live sandbox generation requires explicit approval, enablement 1 and offline 0 or unset. |
+| `FATOORA_INGRESS_SECRET` | Optional server-only proxy secret. Leave unset without a trusted edge; all callers then share one conservative budget. See [traffic controls](docs/deployment-readiness.md#3-public-traffic-and-abuse-controls). |
 | `FATOORA_ORIGIN` | Exact trusted HTTPS origin; HTTP only on loopback. |
 | `FATOORA_DEVICE_ID`, `FATOORA_DEVICE_DIRECTORY` | One stable UUID v4 across replicas and absolute protected directory of separately onboarded demo records. Never reuse the spike device. |
 | `ZATCA_CSID`, `ZATCA_SECRET`, `ZATCA_PRIVATE_KEY_BASE64` | Leave blank. Environment credentials are not trusted. Device material must stay outside Git. |
@@ -137,13 +138,15 @@ npm exec --offline -- playwright test tests/e2e/fatoora-t09.spec.ts
 npm run local:gate
 ```
 
+Set `FATOORA_TEST_POSTGRES=1` for a standalone database test run. Local and Release set it automatically. In this mode Vitest runs files sequentially so disposable PostgreSQL containers do not compete during startup. Concurrent requests inside each test still run in parallel.
+
 The focused test routes real dashboard requests over private IPC to Node handlers and restarts both the worker and disposable PostgreSQL. It replaces device authorization and outbound transport, not invoice construction, storage, QR or verification. This is **not** proof of live HTTP clearance. See the [matrix](docs/t09-audit.md) for timings, acceptance and gaps. Local includes the full browser suite and Docker outage/recovery. Release adds pinned Trivy 0.77.0 and dependency checks; run `npm run verify -- release` with explicit loopback database URLs and offline generation, not live credentials. Never regenerate baselines during verification.
 
 Public synthetic records only. No login, tenant isolation, real taxpayer intake, B2C, production signing, signature/trust-chain validation or certification. Origin checks are not user authentication. Missing QR fails demo acceptance even if clearance is confirmed. Full-history verification scales with history; local timings are not a hosted SLA.
 
 ## Deployment and rollback — approval required
 
-Start with the [deployment readiness checklist](docs/deployment-readiness.md). **Offline mode is not database access control.** With a trusted origin configured, replay can mark a stale PENDING record UNKNOWN before generation is refused. For a read-only demo, deny the generation route at ingress and use a database role without write privileges.
+Start with the [deployment readiness checklist](docs/deployment-readiness.md). Read-only mode now refuses generation before database access, even for a known request key. Still deny generation at ingress and use a role without write privileges. The [application limits](src/server/fatoora/admission.ts) are process-local, not distributed abuse protection. Temporary HTTP 429 responses include `Retry-After`; the 100-invoice rolling quota is separate.
 
 1. Review [audit evidence and limitations](docs/t09-audit.md). Require all tickets DONE, approved visual references, passing Local and Release gates, release traceability, a reviewed exact commit and successful manual CI export. Follow the [promotion runbook](docs/runbooks/image-promotion.md) to verify archive, image ID and registry config. A local image ID is **not** a registry digest.
 2. Confirm the dedicated sandbox database schema and rollback compatibility. Record the prior healthy digest. After approval, replace only the placeholder on the deployment branch of [render.yaml](render.yaml) with the verified immutable registry reference. Use an [image-backed Render service](https://render.com/docs/deploying-an-image), Auto Sync off, manual approval and pooled runtime URL only.

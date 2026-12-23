@@ -1,5 +1,6 @@
 ﻿import { createInvoiceRepository } from "../../../server/fatoora/repository";
 import { isRandomUuid } from "../../../server/fatoora/service";
+import { admit } from "../../../server/fatoora/admission";
 
 export const runtime = "nodejs";
 
@@ -8,6 +9,10 @@ function json(body: object, status: number) {
 }
 
 export async function GET(request: Request) {
+  return admit("ordinary", request, () => historyPage(request));
+}
+
+async function historyPage(request: Request) {
   const query = new URL(request.url).searchParams;
   const size = query.get("limit") ?? "20";
   const cursor = query.get("cursor");

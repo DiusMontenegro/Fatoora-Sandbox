@@ -1,27 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { initialPih } from "../../src/domain/fatoora/invoice";
 import type { Invoice } from "../../src/app/fatoora/api";
-
-const now = new Date("2026-12-19T12:05:12Z");
-const digest = (icv: number) => Buffer.alloc(32, icv).toString("base64");
-
-function sample(icv: number, status: Invoice["status"] = "CLEARED", codes: string[] = []): Invoice {
-  const issuedAt = new Date(now.valueOf() - (110 - icv) * 61000).toISOString();
-  const invoiceHash = digest(icv);
-  const fields = { seller: "شركة نماذج فاتورة المحدودة", vatNumber: "399999999900003",
-    timestamp: issuedAt, total: "8625.00", vat: "1125.00", invoiceHash };
-  const payload = Buffer.concat(Object.values(fields).map((field, i) => {
-    const bytes = Buffer.from(field);
-    return Buffer.concat([Buffer.from([i + 1, bytes.length]), bytes]);
-  })).toString("base64");
-  return {
-    uuid: "12345678-1234-4123-8123-" + String(icv).padStart(12, "0"),
-    icv, issuedAt, status, total: fields.total, vat: fields.vat, invoiceHash,
-    pih: icv === 1 ? initialPih : digest(icv - 1), codes,
-    qr: status === "CLEARED" ? { status: "VERIFIED", payload, fields, cryptographicFields: [] } : null,
-  };
-}
+import { digest, now, sample } from "./ledger-fixture";
 
 const generate = (page: Page) => page.getByRole("button", { name: "Generate sample invoice" });
 const verify = (page: Page) => page.getByRole("button", { name: "Verify chain" });
@@ -160,6 +140,20 @@ for (const width of [390, 1440]) {
       await expect(row(page, 1)).toBeVisible();
       await expect(row(page, 2)).toBeVisible();
       expect(state.posts).toHaveLength(2);
+    });
+
+    test("temporary generation throttling is not a quota lookup or uncertain dispatch", async ({ page }) => {
+      const state = await sandbox(page, [sample(1)]);
+      await page.route("**/api/invoice/generate", route => {
+        state.posts.push(route.request().method());
+        return route.fulfill({ status: 429, headers: { "Retry-After": "8" }, json: { status: "RATE_LIMITED" } });
+      });
+      await page.goto("/");
+      await generate(page).click();
+      await expect(page.getByRole("main").getByRole("alert")).toHaveText("Too many requests. Try again in 8 seconds.");
+      await expect(generate(page)).toBeEnabled();
+      expect(state.posts).toEqual(["POST"]);
+      expect(state.reads).toBe(1);
     });
 
     test("conflict, pending, rejection, quota, outage and lost response never auto-retry", async ({ page }) => {

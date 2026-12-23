@@ -70,7 +70,7 @@ process.on("message", async ({ url, headers, method }) => {
   const request = new Request(url, { headers, method });
   const path = new URL(url).pathname;
   const response = path === "/api/invoices" ? await list(request)
-    : path === "/api/chain/verify" ? await verify() : await POST(request);
+    : path === "/api/chain/verify" ? await verify(request) : await POST(request);
   const body = await response.text();
   assert.ok(!body.includes(canary) && !/authorization|<Invoice|original_xml|stamped_xml|request_key|stack/i.test(body));
   process.send({ body, status: response.status, calls });

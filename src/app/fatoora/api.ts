@@ -86,8 +86,18 @@ function invoice(value: unknown): Invoice {
     qr: value.status === "CLEARED" ? readQr(qr, invoiceHash) : null };
 }
 
+export class Throttled extends Error {
+  constructor(response: Response) {
+    const seconds = response.headers.get("Retry-After");
+    super(seconds && /^[1-9]\d{0,2}$/.test(seconds)
+      ? "Too many requests. Try again in " + seconds + (seconds === "1" ? " second." : " seconds.")
+      : "Too many requests. Try again shortly.");
+  }
+}
+
 async function get(url: string): Promise<unknown> {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (response.status === 429) throw new Throttled(response);
   if (!response.ok) throw new Error("Read unavailable");
   return response.json();
 }
@@ -116,7 +126,7 @@ export async function verifyChain(): Promise<Chain> {
   return readChain(await get("/api/chain/verify"));
 }
 
-export async function generate(): Promise<Receipt | "conflict" | "quota" | "disabled" | { integrity: Chain | null }> {
+export async function generate(): Promise<Receipt | Throttled | "conflict" | "quota" | "disabled" | { integrity: Chain | null }> {
   const response = await fetch("/api/invoice/generate", {
     method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
     redirect: "error", signal: AbortSignal.timeout(30000),
@@ -131,7 +141,11 @@ export async function generate(): Promise<Receipt | "conflict" | "quota" | "disa
     }
     if (response.status === 409) return "conflict";
   }
-  if (response.status === 429) return "quota";
+  if (response.status === 429) {
+    const data: unknown = await response.json();
+    if (record(data) && data["status"] === "RATE_LIMITED") return new Throttled(response);
+    return "quota";
+  }
   if (response.status === 403 || response.status === 400) return "disabled";
   if (response.ok) {
     const data: unknown = await response.json();
