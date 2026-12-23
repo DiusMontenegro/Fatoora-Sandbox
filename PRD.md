@@ -6,6 +6,8 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 ## 1. Sandbox boundary
 
+**PRD-01-002** · T10 read-only mode. Offline or disabled generation must refuse even a valid same-origin request with a known key before pool creation, SQL, replay, device access or outbound calls. Prove no side effects, including no stale PENDING transition. Preserve explicitly enabled sandbox issuance, idempotency and reconciliation. Browser settings cannot grant permission.
+
 **PRD-01-001** · A reviewer can inspect a real sandbox clearance using fictional data. Public users may never choose an endpoint, VAT number or payload. No real transaction, production credential, Clerk, login, AI intake, tenant or B2C workflow. Missing configuration must leave reads available and generation disabled.
 
 ## 2. Operator access
@@ -28,17 +30,25 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 ## 6. Public API and recovery
 
+**PRD-06-002** · T10 bounded public traffic. Limit aggregate and per-client work with bounded state and concurrency. Reject excess API traffic before expensive work with 429 and Retry-After. Verify burst rejection, release on error and legitimate recovery without a restart. Do not trust arbitrary forwarding headers or confuse throttling with the durable issuance quota. Preserve health probes.
+
 **PRD-06-001** · A repeated request key returns its original result without a second submission. Overlapping distinct requests return 409 while busy. Enforce 100 accepted generations per rolling 24 hours globally, including rejected outcomes. Return 429 before a new write or POST. A timeout is UNKNOWN. Never silently regenerate or retry.
 
 ## 7. Review and QR
+
+**PRD-07-002** · T10 protect full-chain verification separately from ordinary reads. Bound simultaneous scans and scan frequency. A throttled check must not launch a scan, report success or prevent history and health checks. Preserve complete verification, including rejected invoices, and never skip transactional admission checks.
 
 **PRD-07-001** · GET /api/invoices returns a bounded newest-first page of public fields. GET /api/chain/verify returns integrity, count and first mismatch. Details expose sanitized warnings and decoded QR. Never return credentials, raw XML, stack traces or request headers. Missing QR keeps confirmed clearance visible with an explicit warning and fails demo acceptance.
 
 ## 8. Public walkthrough
 
+**PRD-08-002** · T10 read-only dashboard. Explain that viewing is available but issuance is disabled, including on an empty ledger. No generation action may dispatch in this mode. Keep refresh, inspection, QR, paging and verification accessible. Preserve interactive mode and existing uncertainty and integrity holds. Require human approval before adding or changing visual references.
+
 **PRD-08-001** · At / see sandbox disclosure and existing rows. Generate two samples sequentially, inspect second PIH against first hash, scan QR, verify chain and refresh. Both rows persist. On a shared device use relative counters. Require empty, busy, rejected, unknown, quota and unavailable states on phone and desktop.
 
 ## 9. Release evidence
+
+**PRD-09-002** · T10 deployment hardening. Evaluate a 4,000 ms acquisition cap for validated pooled Neon connections within an overall health deadline below 5,000 ms. Demonstrate delayed success, bounded timeout, cleanup and next-read recovery in isolation. Bound public database reads, preserve TLS, local limits and transaction safety, and never retry issuance. Explicitly select Render Free and justify the region. No provisioning, remote database changes, live submissions, image publication or deployment.
 
 **PRD-09-001** · Publishable package includes README, diagram, spec-to-code map, limitations, setup and rollback, 60-second recording and deployment instructions. Measure ten warm calls targeting median ≤5 s and one cold load targeting ≤60 s. Record misses. Public URL verification requires separate deployment approval.
 

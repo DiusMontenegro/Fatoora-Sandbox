@@ -10,7 +10,12 @@
     "PRD-06-001",
     "PRD-07-001",
     "PRD-08-001",
-    "PRD-09-001"
+    "PRD-09-001",
+    "PRD-01-002",
+    "PRD-06-002",
+    "PRD-07-002",
+    "PRD-08-002",
+    "PRD-09-002"
   ],
   "tickets": [
     {
@@ -139,6 +144,29 @@
         "tests/e2e/design-max.visual.spec.ts",
         "tests/e2e/fatoora-t08.spec.ts",
         "tests/e2e/fatoora-t09.spec.ts"
+      ],
+      "visual": true,
+      "manualOnlyReason": ""
+    },
+    {
+      "id": "T10",
+      "requirements": [
+        "PRD-01-002",
+        "PRD-06-002",
+        "PRD-07-002",
+        "PRD-08-002",
+        "PRD-09-002"
+      ],
+      "dependsOn": [
+        "T09"
+      ],
+      "tests": [
+        "tests/fatoora-t10.test.ts",
+        "tests/health.test.ts",
+        "tests/fatoora-t06.test.ts",
+        "tests/e2e/fatoora-t08.spec.ts",
+        "tests/e2e/fatoora-t09.spec.ts",
+        "tests/e2e/fatoora-t10.spec.ts"
       ],
       "visual": true,
       "manualOnlyReason": ""

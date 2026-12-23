@@ -13,8 +13,11 @@
 | T07 | DONE | 21 focused; saved T04 stamp and 3 official QR examples verified; Local and Release passed |
 | T08 | DONE | Dashboard 01 and 15 Windows baselines approved; owner confirmed SBX-1 phone scan; Local and Release passed; P09 resolved 4dee65e |
 | T09 | DONE | 10/10 PRDs accepted locally; Windows Local and Release 297/297 each, Ubuntu 37/37, 42 approved comparisons. P09 resolved 5bb81eb. |
+| T10 | NOT STARTED | V1.0 Phase A scope authorized; P11 plan pending review and local plan commit. |
 
 ## Evidence log
+
+2026-12-23 · T10 P11 planning only. Owner authorized Phase A on top of `b38ee9ea`. T01–T09 remain DONE. The [readiness checklist](docs/deployment-readiness.md) separates application hardening from provisioning. Prior evidence: 2,002 ms and 2,010 ms connection failures, offline replay reaching the stale-state update, no independent scan budget and an unspecified Render plan. Proposed region Ohio matches the configured database geography; no remote probe in planning. Next eligible ticket: T10 after plan approval and commitment. Activate under P06, check recovery, reproduce regressions before remediation, follow P09 where applicable, obtain visual approval and run both gates before acceptance. No live submission, remote mutation, export, push or deployment.
 
 2026-12-18 · Setup at 15f8506 (Node 22.24.0, Python 3.12.16). `npm run setup` passed the Local Gate: 35 guardrail, 70 Vitest, 5 pytest and 6 Playwright tests; Docker failure/recovery and cleanup passed. `npm run db:check` passed both Neon reads. `node scripts/design-max.mjs` and `node scripts/traceability.mjs` passed. `npm run dev:local`: /api/health returned 200 (Python and database ok); /design-max-fixture rendered in Chromium. `npm run ticket:context` selected T01 only; no ticket started.
 
