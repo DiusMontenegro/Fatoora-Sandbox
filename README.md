@@ -1,21 +1,43 @@
-# Fatoora Sandbox
+# Fatoora Sandbox | Saudi B2B e-invoicing
 
-**What happens when a clearance request fails after an invoice has already been issued?** This Saudi B2B e-invoicing demo follows one synthetic device from UBL generation to an inspectable ledger. A rejection stays in the chain. An uncertain response pauses issuance rather than risking a duplicate.
+**What should a finance system do if ZATCA receives an invoice but the response never arrives?** Issuing a replacement can create a duplicate. This project records the invoice before sending it, pauses issuance when the outcome is uncertain, and lets an operator inspect the evidence without rewriting history.
 
-[Watch the 60-second walkthrough](docs/demo/walkthrough.mp4) · [Mobile invoice details](docs/demo/mobile.png) · [Audit matrix](docs/t09-audit.md) · [Evidence ledger](STATUS.md)
+**الفوترة الإلكترونية في السعودية** · تجربة لفواتير الشركات باستخدام بيانات افتراضية في بيئة الاختبار، وليست نظامًا معتمدًا للإنتاج.
+
+[Watch the 60-second demo](docs/demo/walkthrough.mp4) · [Run locally](#run-locally-without-neon-or-zatca) · [Architecture](#how-it-works) · [Acceptance matrix](docs/t09-audit.md) · [Deployment checklist](docs/deployment-readiness.md)
+
+**Scope:** One synthetic Saudi seller, standard B2B invoices (388 / 0100000), SAR totals, 15% VAT and Riyadh timestamps. This is a portfolio project, **not a production-certified ZATCA solution**. No real taxpayer data or legally effective invoices.
+
+## What the evidence shows
+
+| Evidence | Result | Boundary |
+| --- | --- | --- |
+| [ZATCA Integration Sandbox](docs/t09-audit.md) | One retained clearance returned HTTP 200, CLEARED and PASS with no warnings or errors. The original and stamped invoice identifiers and hashes matched. | Historical sandbox transaction with synthetic data. No production clearance or certificate trust verification. |
+| [Recovery walkthrough](tests/e2e/fatoora-t09.spec.ts) | Ten invoices, nine simulated clearances and one deliberate rejection. Invoice 4 links to rejected invoice 3. The ledger survives a database and worker restart. | Real handlers and disposable PostgreSQL; device authorization and outbound clearance are simulated. |
+| [Hosted CI for `ff728150`](https://github.com/DiusMontenegro/Fatoora-Sandbox/actions/runs/51104901927) | 297 checks passed: 35 guardrail, 219 Vitest, 5 pytest and 38 Playwright. Docker outage/recovery and exact-image security checks passed. | Ubuntu push run, not an image export or deployment. Separate Windows and Ubuntu checks covered [42 visual comparisons](STATUS.md). |
+
+## Dashboard
+
+The [recording](docs/demo/walkthrough.mp4) and screenshots show **simulated clearance, stamp and QR data**. Look for the gap between issued and cleared amounts: the rejected invoice still counts toward issued value. Download the MP4 if GitHub does not preview it.
 
 ![Desktop dashboard showing ten synthetic invoices, nine simulated clearances and an intact chain](docs/demo/dashboard.png)
 
-The recording and screenshots use real UI and local PostgreSQL with **simulated clearance, stamp and QR data**. No live submission is shown. Download the MP4 if GitHub does not preview it. This independent sandbox has **no legal or tax effect**.
+<details>
+<summary>Mobile view: inspect invoice 10, its previous hash, VAT and QR code</summary>
+
+![Mobile invoice details for a synthetic SAR 8,625 invoice with a simulated QR code](docs/demo/mobile.png)
+
+</details>
 
 ## How it works
 
 ```mermaid
 flowchart LR
   UI[Next.js dashboard] -->|empty POST + UUID key| API[Node route and service]
-  API -->|validate and reserve| DB[(PostgreSQL)]
-  API --> XML[UBL 2.1 and canonical hash]
-  API -->|once after commit| Z[ZATCA Integration Sandbox]
+  API -->|new key| TX[Lock and verify history]
+  TX --> XML[Generate UBL 2.1 and hash]
+  XML -->|commit invoice and head| DB[(PostgreSQL)]
+  API -->|once after commit when enabled| Z[ZATCA Integration Sandbox]
   Z -->|response or timeout| API
   API -->|conditional outcome| DB
   UI -->|history and chain GET| R[Read models and QR checks]
@@ -26,12 +48,20 @@ flowchart LR
 
 Next.js 16 App Router, React 19, strict TypeScript, Node 22, libxml2-wasm, pg, PostgreSQL 16 and qrcode.react. Python 3.12 is a bounded health worker, not an invoicing service. Docker packages the standalone server. Vitest, pytest, Playwright and axe exercise the boundaries.
 
+### Engineering decisions
+
+- **Keep the network outside the transaction.** The [repository](src/server/fatoora/repository.ts) commits the invoice and counter together. The [service](src/server/fatoora/service.ts) dispatches once, so a slow clearance does not hold the admission lock.
+- **Fail closed on a broken chain.** Server verification runs inside admission, not just in the dashboard. This trades longer lock time as history grows for a check of every prior record, including rejections. [Measured cost](docs/t09-audit.md#what-the-measurements-include).
+- **Keep tax calculations reproducible.** [Domain rules](src/domain/fatoora/invoice.ts) use integer halalas. Three units at SAR 2,500 yield SAR 7,500 net, SAR 1,125 VAT and **SAR 8,625 payable**.
+
+### Invoice lifecycle
+
 1. The browser supplies only a random UUID v4 `Idempotency-Key` and an empty body. The server checks exact origin, looks up replays and verifies device authorization. No caller-selected endpoint, seller, buyer or XML.
-2. A transaction serializes admission, locks the device heads and checks every published chain, including retired devices and rejected invoices. Only then can it construct the standard 388 invoice, save immutable content as PENDING and advance the counter and previous hash together. Invalid input rolls back. Three units at SAR 2,500 = 7,500 net + 1,125 VAT = **8,625 payable**.
+2. Admission locks the device heads and checks all published chains, including retired devices. New content is saved as PENDING. Invalid input or a failed integrity check consumes no counter and sends nothing.
 3. After commit, send once to the pinned sandbox. CLEARED requires a consistent validation result and matching stamped UUID and digest, not just HTTP 200. An explicit REJECTED still consumes the counter and contributes its hash to the next invoice.
 4. Timeout, interruption or ambiguous reply means UNKNOWN. A stale PENDING is checked after 60 seconds on replay/admission, **not** by history GET. Active work blocks distinct requests (409); the shared rolling limit of 100 includes rejections (429). A new key is not a retry.
 5. Preserve evidence and pause. An authorized operator must establish a definitive result before using the repository reconciliation operation on UNKNOWN. No public reset, automatic retry or reconciliation endpoint. Never edit issued rows or change device ID to bypass a hold. If unresolved, keep history and escalate for approved retirement.
-6. Expand rows to compare PIH with the preceding hash. Inspect QR compares seller, VAT ID, timestamp, total, VAT and digest. Verify chain recomputes stored content and links, **not** clearance or certificate trust. Totals describe the displayed page.
+6. Expand rows to compare the previous invoice hash (PIH) with the preceding invoice's hash. **Inspect QR** compares seller, VAT ID, timestamp, total, VAT and digest. **Verify chain** recomputes stored content and links, **not** clearance or certificate trust. Totals describe the displayed page.
 
 ### Operator response to an integrity hold
 
@@ -44,6 +74,8 @@ For a mismatch (`409 CHAIN_BROKEN`) or an unavailable admission check (`503 CHAI
 Checking every published invoice costs more as history grows and holds admission locks longer. Concurrent attempts can receive 409. The control detects inconsistencies; it cannot authenticate a database rewritten consistently by a privileged owner.
 
 ## Run locally without Neon or ZATCA
+
+**Expected first screen:** an empty ledger. This path deliberately disables clearance. To see populated history without credentials, watch the demo or run the [isolated workflow test](#verification-and-limits) after setup.
 
 Use a full Git checkout, **Node 22.18+ within 22.x** (not 24), npm, uv, Python 3.12 and Docker Desktop in Linux-container mode with Compose v2. Windows tests use Git for Windows OpenSSL. Start Docker. Use a fresh PowerShell with no database, port, NODE_ENV, Docker or Compose overrides. No environment file is needed for this path.
 
@@ -98,7 +130,7 @@ For deliberate integration only, create a regular ignored `.env` from [.env.exam
 
 ## Verification and limits
 
-On Ubuntu 24.04, follow the [Linux font setup and review procedure](docs/runbooks/visual-review.md#7-linux-visual-tests). Each platform compares six fixture images and 15 owner-approved dashboard images. Verification never writes reference images.
+Stop the dev server first. Use the same clean shell and local Docker engine as above. On Ubuntu 24.04, follow the [Linux font setup and review procedure](docs/runbooks/visual-review.md#7-linux-visual-tests). Each platform compares six fixture images and 15 owner-approved dashboard images. Verification never writes reference images.
 
 ```powershell
 npm exec --offline -- playwright test tests/e2e/fatoora-t09.spec.ts
@@ -110,6 +142,8 @@ The focused test routes real dashboard requests over private IPC to Node handler
 Public synthetic records only. No login, tenant isolation, real taxpayer intake, B2C, production signing, signature/trust-chain validation or certification. Origin checks are not user authentication. Missing QR fails demo acceptance even if clearance is confirmed. Full-history verification scales with history; local timings are not a hosted SLA.
 
 ## Deployment and rollback — approval required
+
+Start with the [deployment readiness checklist](docs/deployment-readiness.md). **Offline mode is not database access control.** With a trusted origin configured, replay can mark a stale PENDING record UNKNOWN before generation is refused. For a read-only demo, deny the generation route at ingress and use a database role without write privileges.
 
 1. Review [audit evidence and limitations](docs/t09-audit.md). Require all tickets DONE, approved visual references, passing Local and Release gates, release traceability, a reviewed exact commit and successful manual CI export. Follow the [promotion runbook](docs/runbooks/image-promotion.md) to verify archive, image ID and registry config. A local image ID is **not** a registry digest.
 2. Confirm the dedicated sandbox database schema and rollback compatibility. Record the prior healthy digest. After approval, replace only the placeholder on the deployment branch of [render.yaml](render.yaml) with the verified immutable registry reference. Use an [image-backed Render service](https://render.com/docs/deploying-an-image), Auto Sync off, manual approval and pooled runtime URL only.
