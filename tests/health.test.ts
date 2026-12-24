@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../src/app/api/health/route";
 import { checkDatabase } from "../src/server/db";
@@ -58,5 +59,71 @@ describe("GET /api/health", () => {
       status: "unavailable",
       checks: { python: "ok", database: "ok", [component]: "error" },
     });
+  });
+});
+
+describe("deployed health admission", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.resetAllMocks();
+    vi.stubEnv("FATOORA_REQUIRE_INGRESS", "1");
+    vi.stubEnv("FATOORA_INGRESS_SECRET", randomBytes(32).toString("hex"));
+    vi.stubEnv("FATOORA_OFFLINE", "1");
+    vi.stubEnv("FATOORA_ENABLE_GENERATION", "0");
+    vi.mocked(checkDatabase).mockResolvedValue(undefined);
+    vi.mocked(checkWorker).mockResolvedValue(undefined);
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+  const url = "https://demo.example.test/api/health";
+  it("drops a cancelled waiter without starting a second dependency pair", async () => {
+    const { GET: probe } = await import("../src/app/api/health/route");
+    const wake = Promise.withResolvers<void>();
+    vi.mocked(checkDatabase).mockReturnValueOnce(wake.promise);
+    const stop = new AbortController();
+    const first = probe(new Request(url, { signal: stop.signal }));
+    const pending = Array.from({ length: 31 }, () => probe(new Request(url)));
+    stop.abort();
+    expect((await first).status).toBe(503);
+    pending.push(probe(new Request(url)));
+    wake.resolve();
+    expect((await Promise.all(pending)).every(r => r.status === 200)).toBe(true);
+    expect(checkDatabase).toHaveBeenCalledTimes(1);
+    expect(checkWorker).toHaveBeenCalledTimes(1);
+  });
+  it("never probes under invalid policy or a noncanonical request", async () => {
+    const { GET: probe } = await import("../src/app/api/health/route");
+    for (const req of [new Request(url + "?x=1"), new Request(url + "/"), new Request(url, { method: "HEAD" })]) {
+      expect((await probe(req)).status).toBe(403);
+    }
+    vi.stubEnv("FATOORA_INGRESS_SECRET", "");
+    expect((await probe(new Request(url))).status).toBe(503);
+    expect(checkDatabase).not.toHaveBeenCalled();
+    expect(checkWorker).not.toHaveBeenCalled();
+  });
+  it("bounds starts and waiters, then recovers without caching results", async () => {
+    const { GET: probe } = await import("../src/app/api/health/route");
+    const ping = () => probe(new Request(url));
+    const wake = Promise.withResolvers<void>();
+    vi.mocked(checkDatabase).mockReturnValueOnce(wake.promise);
+    const first = Array.from({ length: 32 }, ping);
+    const overflow = ping();
+    wake.resolve();
+    expect((await overflow).status).toBe(429);
+    expect((await Promise.all(first)).every(r => r.status === 200)).toBe(true);
+    expect(checkWorker).toHaveBeenCalledTimes(1);
+    vi.mocked(checkWorker).mockRejectedValueOnce(new Error("private detail"));
+    expect((await ping()).status).toBe(503);
+    await vi.advanceTimersByTimeAsync(999);
+    const denial = await ping();
+    expect(denial.status).toBe(429);
+    expect(denial.headers.get("retry-after")).toBe("1");
+    expect(checkDatabase).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await ping()).status).toBe(200);
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(3000);
+      expect((await ping()).status).toBe(200);
+    }
   });
 });

@@ -1,7 +1,16 @@
 import { isIP } from "node:net";
 import type { ClientConfig } from "pg";
+import { validSecret } from "./domain/ingress.ts";
 
 type EnvSource = Readonly<Record<string, string | undefined>>;
+
+export function deploymentPolicy(source: EnvSource) {
+  if (!["RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_HOSTNAME", "FATOORA_REQUIRE_INGRESS"]
+    .some(key => source[key] !== undefined)) return "local";
+  return source["FATOORA_REQUIRE_INGRESS"] === "1" && source["FATOORA_OFFLINE"] === "1" &&
+    source["FATOORA_ENABLE_GENERATION"] === "0" && validSecret(source["FATOORA_INGRESS_SECRET"])
+    ? "protected" : "invalid";
+}
 
 export function parseSandboxEnv(source: EnvSource) {
   const offline = source["FATOORA_OFFLINE"];

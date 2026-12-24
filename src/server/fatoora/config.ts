@@ -1,4 +1,4 @@
-import { parseSandboxEnv } from "../../env.ts";
+import { deploymentPolicy, parseSandboxEnv } from "../../env.ts";
 
 const sandboxBase = "https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal";
 export const clearanceEndpoint = sandboxBase + "/invoices/clearance/single";
@@ -19,6 +19,7 @@ export function createSandboxRequest(
 }
 
 export function generationAllowed(source: Parameters<typeof parseSandboxEnv>[0]) {
+  if (deploymentPolicy(source) !== "local") return false;
   const { offline, generationEnabled, hasUnverifiedCredentials } = parseSandboxEnv(source);
   return generationEnabled && !offline && !hasUnverifiedCredentials && source["NODE_TLS_REJECT_UNAUTHORIZED"] !== "0";
 }

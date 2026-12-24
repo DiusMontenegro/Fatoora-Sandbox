@@ -1,8 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
+import { deploymentPolicy } from "../../env";
+import { route } from "../../domain/ingress";
 
 // Only a trusted reverse proxy may assign opaque, bounded client identifiers.
 // No X-Forwarded-For parsing: the direct Render origin has no trusted identity.
-function clientKey(request: Request) {
+function clientKey(request: Pick<Request, "headers">) {
   const secret = process.env["FATOORA_INGRESS_SECRET"];
   const proof = request.headers.get("x-fatoora-ingress");
   const key = request.headers.get("x-fatoora-client");
@@ -10,6 +12,23 @@ function clientKey(request: Request) {
   const expected = Buffer.from(secret);
   const actual = Buffer.from(proof);
   return actual.length === expected.length && timingSafeEqual(expected, actual) ? key : "";
+}
+
+export function authorizedPage(headers: Headers) {
+  const policy = deploymentPolicy(process.env);
+  return policy === "local" || (policy === "protected" && /^[a-f0-9]{64}$/.test(clientKey({ headers })));
+}
+
+// Run before routing and again at the handler. Only the actual health handler
+// can consume the anonymous exception; it cannot be used as an API identity.
+export function refuseIngress(request: Request, expected?: "ordinary" | "scan" | "health") {
+  const policy = deploymentPolicy(process.env);
+  if (policy === "local") return;
+  if (policy === "invalid") return Response.json({ status: "UNAVAILABLE" },
+    { status: 503, headers: { "Cache-Control": "no-store" } });
+  const kind = route(request);
+  if (kind && (!expected || kind === expected) && (kind === "health" || authorizedPage(request.headers))) return;
+  return Response.json({ status: "FORBIDDEN" }, { status: 403, headers: { "Cache-Control": "no-store" } });
 }
 
 function limited(seconds: number) {
@@ -54,6 +73,8 @@ function createAdmission() {
 // Next can bundle handlers separately. Share limits across those bundles.
 const runtime = globalThis as typeof globalThis & { fatooraAdmission?: ReturnType<typeof createAdmission> };
 export function admit(kind: "ordinary" | "scan", request: Request, work: () => Promise<Response>) {
+  const refusal = refuseIngress(request, kind);
+  if (refusal) return Promise.resolve(refusal);
   runtime.fatooraAdmission ??= createAdmission();
   return runtime.fatooraAdmission[kind](request, work);
 }
