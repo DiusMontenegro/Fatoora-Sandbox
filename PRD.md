@@ -6,6 +6,8 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 ## 1. Sandbox boundary
 
+**PRD-01-003** · T11 public deployment only. Require authenticated ingress for the dashboard, assets and read APIs. Invalid or missing deployment policy must never fall back to local mode. Deny untrusted requests before rendering, pool creation, SQL, Python, device access or upstream calls. The sole anonymous exception is the bounded health GET below. Refuse generation at both boundaries and in the service, regardless of keys or conflicting flags. Missing device credentials still permit authorized reads. Preserve local development, Docker fixtures and controlled interactive sandbox use outside deployment mode.
+
 **PRD-01-002** · T10 read-only mode. Offline or disabled generation must refuse even a valid same-origin request with a known key before pool creation, SQL, replay, device access or outbound calls. Prove no side effects, including no stale PENDING transition. Preserve explicitly enabled sandbox issuance, idempotency and reconciliation. Browser settings cannot grant permission.
 
 **PRD-01-001** · A reviewer can inspect a real sandbox clearance using fictional data. Public users may never choose an endpoint, VAT number or payload. No real transaction, production credential, Clerk, login, AI intake, tenant or B2C workflow. Missing configuration must leave reads available and generation disabled.
@@ -30,6 +32,8 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 
 ## 6. Public API and recovery
 
+**PRD-06-003** · T11 trusted edge. Forward only approved bodyless reads to one fixed TLS origin. Replace caller identity and proof, bound request size, duration, concurrent work and per-client/aggregate rates with separate scan protection. Preserve T10 origin limits. Prove refusal, recovery, redirect safety and no sensitive header or identifier disclosure. Authorized users must retain the existing read-only walkthrough without a login.
+
 **PRD-06-002** · T10 bounded public traffic. Limit aggregate and per-client work with bounded state and concurrency. Reject excess API traffic before expensive work with 429 and Retry-After. Verify burst rejection, release on error and legitimate recovery without a restart. Do not trust arbitrary forwarding headers or confuse throttling with the durable issuance quota. Preserve health probes.
 
 **PRD-06-001** · A repeated request key returns its original result without a second submission. Overlapping distinct requests return 409 while busy. Enforce 100 accepted generations per rolling 24 hours globally, including rejected outcomes. Return 429 before a new write or POST. A timeout is UNKNOWN. Never silently regenerate or retry.
@@ -47,6 +51,10 @@ Success means a reviewer can see how one Saudi B2B invoice moves from generation
 **PRD-08-001** · At / see sandbox disclosure and existing rows. Generate two samples sequentially, inspect second PIH against first hash, scan QR, verify chain and refresh. Both rows persist. On a shared device use relative counters. Require empty, busy, rejected, unknown, quota and unavailable states on phone and desktop.
 
 ## 9. Release evidence
+
+**PRD-09-003** · T11 probe safety. Preserve anonymous dynamic dependency checks under five seconds in controlled tests. Limit both sequential starts and concurrent callers before probe work. Never cache a completed success or disguise a failed component. Demonstrate overload refusal, cleanup and recovery independently of dashboard traffic.
+
+**PRD-09-004** · T11 release boundary. Specify a zero-cost deployment, residual origin and quota risks, secret rotation, paired rollback and deterministic offline acceptance. Preserve all 54 approved comparisons. Distinguish local proof from separately authorized hosted checks; no publication or provider changes as part of T11.
 
 **PRD-09-002** · T10 deployment hardening. Evaluate a 4,000 ms acquisition cap for validated pooled Neon connections within an overall health deadline below 5,000 ms. Demonstrate delayed success, bounded timeout, cleanup and next-read recovery in isolation. Bound public database reads, preserve TLS, local limits and transaction safety, and never retry issuance. Explicitly select Render Free and justify the region. No provisioning, remote database changes, live submissions, image publication or deployment.
 

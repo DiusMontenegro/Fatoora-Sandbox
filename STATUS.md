@@ -14,8 +14,11 @@
 | T08 | DONE | Dashboard 01 and 15 Windows baselines approved; owner confirmed SBX-1 phone scan; Local and Release passed; P09 resolved 4dee65e |
 | T09 | DONE | 10/10 PRDs accepted locally; Windows Local and Release 297/297 each, Ubuntu 37/37, 42 approved comparisons. P09 resolved 5bb81eb. |
 | T10 | DONE | 5/5 Phase A requirements; Windows Local and Release 322/322 each, Ubuntu 46/46, 54 approved comparisons. P09 resolved d91e1cc. |
+| T11 | NOT STARTED | P11 planning only; review and plan commit pending. |
 
 ## Evidence log
+
+2026-12-24 - T11 Trusted Ingress Enforcement. Owner authorized planning only on 50a753948a68712311f86f7ff63863c5dad55a09. T01-T10 remain DONE; T10 recovery resolved at d91e1cc. [Proposed architecture](ARCHITECTURE.md#t11--trusted-ingress-enforcement-p11-proposal-depends-on-t10): one Free Worker and Render-side enforcement; bounded anonymous health is the only exception. Four new requirements plus existing read-only UI regression coverage. Prior B3 run 51382996860 attempt 1 and private B4 digest `sha256:827e42b53d9bb0d99f3f68b21084032c50ce865fba02d2fa25c6e8b0baf4393b` belong to T10 only. Next dependency-ready: T11, not authorized for execution. Review and approve the plan-only commit, validate committed mapping and obtain P06 authorization before implementation. Preserve P09/P10 and all existing evidence. No hosted acceptance, publication or deployment authorized.
 
 ### 2026-12-23 · T10 Phase A — accepted locally
 
