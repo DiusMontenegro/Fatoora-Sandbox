@@ -5,8 +5,11 @@ services:
     plan: free
     region: ohio
     image:
-      # Fill in the verified registry reference on the deployment branch before manual sync.
-      url: "registry.invalid/replace-with-approved-image@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      # T11 private B4: CI run 51494765081, attempt 2.
+      url: "ghcr.io/diusmontenegro/fatoora-sandbox@sha256:633c1f46735c62257406b9b72b915cb801c25d89e4baff5e63608b15d2473c55"
+      creds:
+        fromRegistryCreds:
+          name: fatoora-ghcr-pull
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL

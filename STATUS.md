@@ -18,6 +18,12 @@
 
 ## Evidence log
 
+### 2026-12-24 - T11 B5 local configuration staged; deployment not approved
+
+Owner reported hosted CI, B3 and private B4 complete on `9cdf76d458a429d396ed52851c6d8cc006259df3`. Recovered the saved B4 bundle for [run 51494765081](https://github.com/DiusMontenegro/Fatoora-Sandbox/actions/runs/51494765081), attempt 2. `Get-FileHash` matched the recorded archive checksum `38e212100fdeb377488ed5285661b1f1f8bbf77dc1254083d1f5d25ba09525a1`. A local Node check matched the saved manifest bytes and digest, the published and archived image config bytes, and the manifest's Linux/amd64 config reference. The pinned private image is `ghcr.io/diusmontenegro/fatoora-sandbox@sha256:633c1f46735c62257406b9b72b915cb801c25d89e4baff5e63608b15d2473c55`. No new build, pull, publication or mutation of the saved evidence.
+
+Created local `deploy/render-v1` at the approved SHA. Parsed [Blueprint](render.yaml) and [Worker config](edge/wrangler.json), checked private credential reference, Free Ohio, required read-only flags, secret placeholders, disabled Cloudflare routing and exact source/config origin agreement; `git diff --check` passed. Public provider docs confirm the Free limits and current GHCR container storage/transfer exception; actual account usage, fail-closed billing, Render hostname assignment and ownership, reader grants, secret bindings, hosted smoke and withdrawal are unverified. Next: owner review of [B5 checklist](docs/deployment-readiness.md#b5-operator-checklist--t11-first-launch), approval to proceed with account setup, then approved sync and protected smoke. No next implementation ticket, commit, push, provider write or deployment. Prior local acceptance and T10 evidence below are historical and unchanged.
+
 ### 2026-12-24 - T11 Trusted ingress - local acceptance (supersedes planning note)
 
 Owner approved the four-file plan-only commit `a5c6b6b54120a8580b5d8039478798f697cc04f3` and P06. Verified mapping and T10 dependency, marked IN PROGRESS and ran `node scripts/recovery.mjs execute T11`. T10 read-only Playwright passed 7/7 before remediation. On unchanged runtime code the targeted run failed 15/31: direct reads reached the repository mock, invalid deployment flags did not fail closed, conflicting settings allowed generation capability and health had no separate admission.
