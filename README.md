@@ -1,5 +1,11 @@
 # Fatoora Sandbox | Saudi B2B e-invoicing
 
+[![CI](https://github.com/DiusMontenegro/Fatoora-Sandbox/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DiusMontenegro/Fatoora-Sandbox/actions/workflows/ci.yml?query=branch%3Amain)
+
+## [Live Demo](https://fatoora-demo.montenegrodiussantos1.workers.dev/)
+
+**Public demo — read-only.** It contains synthetic records for portfolio review; invoice generation and production operations are disabled.
+
 **What should a finance system do if ZATCA receives an invoice but the response never arrives?** Issuing a replacement can create a duplicate. This project records the invoice before sending it, pauses issuance when the outcome is uncertain, and lets an operator inspect the evidence without rewriting history.
 
 **الفوترة الإلكترونية في السعودية** · تجربة لفواتير الشركات باستخدام بيانات افتراضية في بيئة الاختبار، وليست نظامًا معتمدًا للإنتاج.
